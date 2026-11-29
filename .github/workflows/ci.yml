@@ -78,6 +78,8 @@ jobs:
           version: v2.15.0
       - name: Check go.mod is tidy
         run: go mod tidy -diff
+      - name: Build the docs site
+        run: go run ./tools/sitegen -out "$RUNNER_TEMP/site"
 
   release-check:
     name: Release config
