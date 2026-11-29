@@ -991,7 +991,7 @@
     } });
     body.append(el("div", { class: "log-tools" }, q,
       sel("level", "Any level", ["info", "warn", "error"]), sel("type", "Any event", types), sel("address", "Any resource", addrs), count, copy, download));
-    if (run.output_omitted) body.append(el("p", { class: "muted small pad", text: "Provisioner output and diagnostic details were left out of this report." }));
+    if (run.output_omitted) body.append(el("p", { class: "muted small pad", text: "Provisioner output and diagnostic messages were left out of this report." }));
     body.append(lines);
     draw();
   }
@@ -1592,7 +1592,7 @@
       out.push(el("div", { class: "section-title", text: "Provisioner output" }));
       out.push(el("div", { class: "log-lines" }, st.output.map((m) => el("div", { text: m }))));
     } else if (state.run && state.run.output_omitted) {
-      out.push(el("p", { class: "muted small", text: "Provisioner output and diagnostic details were left out of this report. Export with --include-run-output to keep them." }));
+      out.push(el("p", { class: "muted small", text: "Provisioner output and diagnostic messages were left out of this report. Export with --include-run-output to keep them." }));
     }
     return out;
   }

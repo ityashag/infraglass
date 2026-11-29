@@ -223,9 +223,12 @@ func (r *Run) Apply(line []byte) {
 	addr := m.address()
 	if addr != "" && text != "" {
 		if st, ok := r.Resources[addr]; ok {
-			if m.Type == "provision_progress" {
+			switch m.Type {
+			case "provision_progress":
 				st.Output = appendBounded(st.Output, text)
-			} else {
+			case "diagnostic":
+				// Kept in Diagnostics (and Errors), where Redacted can find and drop it.
+			default:
 				st.addMessage(text)
 			}
 		}
@@ -378,22 +381,35 @@ func appendBounded(list []string, text string) []string {
 	return list
 }
 
-// Redacted returns a copy that is safer to share: provisioner output and diagnostic details
-// (which can quote values) are left out, and OutputOmitted says so.
+// OmittedText stands in for diagnostic text in a shared copy of a run.
+const OmittedText = "[left out of shared reports]"
+
+// Redacted returns a copy that is safer to share. Provisioner output and all diagnostic text
+// (summaries and details, in the run, in each resource's errors and in the log) can quote
+// values, so they are left out; what failed, where and with what severity stays.
+// OutputOmitted says so.
 func (r *Run) Redacted() *Run {
 	c := r.Clone()
 	c.OutputOmitted = true
 	kept := c.Log[:0]
 	for _, l := range c.Log {
-		if l.Type != "provision_progress" {
-			kept = append(kept, l)
+		switch l.Type {
+		case "provision_progress":
+			continue
+		case "diagnostic":
+			l.Text = OmittedText
 		}
+		kept = append(kept, l)
 	}
 	c.Log = kept
 	for _, st := range c.Resources {
 		st.Output = nil
+		for i := range st.Errors {
+			st.Errors[i] = OmittedText
+		}
 	}
 	for i := range c.Diagnostics {
+		c.Diagnostics[i].Summary = OmittedText
 		c.Diagnostics[i].Detail = ""
 	}
 	return c

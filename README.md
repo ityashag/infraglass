@@ -179,7 +179,7 @@ infraglass record [file]    save `terraform ... -json` output while printing it
 infraglass export [source flags]   write a shareable report
   --format html|markdown|json   self-contained page (default), a pull-request summary, or JSON
   --run PATH            include a recorded run or runs directory (repeatable)
-  --include-run-output  keep provisioner output and diagnostic details (left out by default)
+  --include-run-output  keep provisioner output and diagnostic messages (left out by default)
   -o FILE               output (default infraglass-report.html, or stdout otherwise)
 
 infraglass check [source flags]    review for CI; exit 3 when a gate fails

@@ -270,7 +270,7 @@ type exportFlags struct {
 func addExportFlags(fs *flag.FlagSet, e *exportFlags) {
 	addSourceFlags(fs, &e.src)
 	fs.Var(&e.runs, "run", "a recorded stream (.jsonl) or a runs directory to include (repeatable)")
-	fs.BoolVar(&e.includeOutput, "include-run-output", false, "keep provisioner output and diagnostic details from --run (they can contain anything a script printed)")
+	fs.BoolVar(&e.includeOutput, "include-run-output", false, "keep provisioner output and diagnostic messages from --run (they can contain anything a script printed)")
 }
 
 // buildPayload loads the source and any runs into what reports are made from.
@@ -305,7 +305,7 @@ func buildPayload(e exportFlags) (report.Payload, error) {
 		w.Poll()
 		found, _ := w.Runs()
 		for _, r := range found {
-			// Provisioner output and diagnostic details can quote anything a script printed, so a
+			// Provisioner output and diagnostic messages can quote anything a script printed, so a
 			// shared report leaves them out unless asked.
 			if !e.includeOutput {
 				r = r.Redacted()
