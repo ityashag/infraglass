@@ -1,6 +1,24 @@
-# Infraglass
+<p align="center">
+  <img src="docs/logo.svg" width="112" height="112" alt="Infraglass logo: a dependency graph on a glass tile">
+</p>
 
-**See what Terraform built, as one live picture.**
+<h1 align="center">Infraglass</h1>
+
+<p align="center"><strong>See what Terraform built, as one live picture.</strong></p>
+
+<p align="center">
+  <a href="https://github.com/ityashag/infraglass/actions/workflows/ci.yml"><img src="https://github.com/ityashag/infraglass/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://github.com/ityashag/infraglass/actions/workflows/security.yml"><img src="https://github.com/ityashag/infraglass/actions/workflows/security.yml/badge.svg?branch=main" alt="Security"></a>
+  <a href="https://github.com/ityashag/infraglass/releases/latest"><img src="https://img.shields.io/github/v/release/ityashag/infraglass?color=5b4bdb" alt="Latest release"></a>
+  <a href="https://pkg.go.dev/github.com/ityashag/infraglass"><img src="https://pkg.go.dev/badge/github.com/ityashag/infraglass.svg" alt="Go reference"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ityashag/infraglass?color=5b4bdb" alt="Apache 2.0 license"></a>
+</p>
+
+<p align="center">
+  <a href="https://ityashag.github.io/infraglass/demo/index.html"><strong>Live demo</strong></a> ·
+  <a href="https://ityashag.github.io/infraglass/docs/getting-started.html"><strong>Documentation</strong></a> ·
+  <a href="https://github.com/ityashag/infraglass/releases"><strong>Download</strong></a>
+</p>
 
 Infraglass turns a Terraform state or plan into a map of your infrastructure: every resource,
 how they depend on each other, and **who can access what**, worked out from the IAM and resource
@@ -10,9 +28,6 @@ resource, like a build pipeline.
 It is a single binary. It's read-only, runs on your machine, and needs no cloud credentials and
 no account. Because it only reads Terraform's documented JSON output, it works with any
 Terraform 1.x project and any provider.
-
-**[Live demo](https://ityashag.github.io/infraglass/demo/index.html)** (runs in your browser) ·
-**[Documentation](https://ityashag.github.io/infraglass/docs/getting-started.html)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">

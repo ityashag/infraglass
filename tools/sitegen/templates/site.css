@@ -49,6 +49,7 @@ img { max-width: 100%; height: auto; }
 
 /* home */
 .hero { max-width: 980px; margin: 0 auto; padding: clamp(48px, 9vw, 110px) 24px 40px; text-align: center; }
+.hero-logo { display: block; margin: 0 auto 22px; filter: drop-shadow(0 12px 28px color-mix(in srgb, var(--accent) 45%, transparent)); }
 .eyebrow { display: inline-block; margin: 0 0 18px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-2); color: var(--muted); font-size: 13.5px; }
 .hero h1 { margin: 0; font-size: clamp(36px, 6vw, 64px); line-height: 1.05; letter-spacing: -.035em; }
 .hero h1 span { background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
