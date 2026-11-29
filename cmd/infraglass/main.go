@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -45,7 +46,9 @@ Usage:
   infraglass serve [flags]     open the viewer for a Terraform directory, state or plan
   infraglass record [file]     save a "terraform apply -json" stream while printing it
   infraglass demo              open the viewer on a built-in sample (no Terraform needed)
-  infraglass export [flags]    write a shareable HTML report or a Markdown summary
+  infraglass export [flags]    write a shareable HTML report, a Markdown summary or JSON
+  infraglass check [flags]     CI gate: write reports, exit 3 when --fail-on gates trip
+  infraglass compare A B       what differs between two states or plans (saved JSON)
   infraglass healthcheck       check that a running viewer answers (for containers)
   infraglass version           print the version
 
@@ -55,6 +58,7 @@ Examples:
   terraform show -json > state.json && infraglass serve --state state.json
   terraform apply -json tfplan | infraglass record  # watch it build in the open viewer
   infraglass export --dir infra --plan-file tfplan --format markdown > plan.md
+  infraglass check --plan-file tfplan --fail-on stateful-change,failed-check --json report.json
 
 Flags for serve and demo can also come from INFRAGLASS_* environment variables, such as
 INFRAGLASS_ADDR, INFRAGLASS_PORT and INFRAGLASS_ALLOW_REMOTE (the container image sets them).
@@ -62,8 +66,13 @@ INFRAGLASS_ADDR, INFRAGLASS_PORT and INFRAGLASS_ALLOW_REMOTE (the container imag
 Run "infraglass <command> -h" for a command's flags.
 `
 
+// Exit statuses are part of the CI contract: 0 success, 1 error, 2 usage error, 3 a check's
+// gates failed.
 func main() {
 	if err := run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr); err != nil {
+		if errors.Is(err, errGateFailed) {
+			os.Exit(3)
+		}
 		if _, ok := errors.AsType[usageError](err); ok {
 			fmt.Fprintln(os.Stderr, "infraglass:", err)
 			os.Exit(2)
@@ -91,6 +100,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return demoCmd(args[1:], stderr)
 	case "export":
 		return exportCmd(args[1:], stdout, stderr)
+	case "check":
+		return checkCmd(args[1:], stdout, stderr)
+	case "compare":
+		return compareCmd(args[1:], stdout, stderr)
 	case "healthcheck":
 		return healthcheckCmd(args[1:], stderr)
 	case "version", "--version", "-v":
@@ -247,48 +260,46 @@ func demoCmd(args []string, stderr io.Writer) error {
 	})
 }
 
-// exportCmd writes a static copy of the viewer (one HTML file) or a Markdown summary.
-func exportCmd(args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("export", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	var f serveFlags
-	addSourceFlags(fs, &f)
-	var runs stringList
-	fs.Var(&runs, "run", "a recorded stream (.jsonl) or a runs directory to include (repeatable)")
-	format := fs.String("format", "html", "html (a self-contained page) or markdown (a summary for pull requests)")
-	includeOutput := fs.Bool("include-run-output", false, "keep provisioner output and diagnostic details from --run (they can contain anything a script printed)")
-	out := fs.String("o", "", "output file, or - for stdout (default infraglass-report.html for html, stdout for markdown)")
-	if done, err := parseFlags(fs, args); done || err != nil {
-		return err
-	}
-	if *format != "html" && *format != "markdown" && *format != "md" {
-		return usageError{fmt.Sprintf("--format %q: use html or markdown", *format)}
-	}
-	src, err := sourceFrom(f)
+// exportFlags are the flags export and check share.
+type exportFlags struct {
+	src           serveFlags
+	runs          stringList
+	includeOutput bool
+}
+
+func addExportFlags(fs *flag.FlagSet, e *exportFlags) {
+	addSourceFlags(fs, &e.src)
+	fs.Var(&e.runs, "run", "a recorded stream (.jsonl) or a runs directory to include (repeatable)")
+	fs.BoolVar(&e.includeOutput, "include-run-output", false, "keep provisioner output and diagnostic details from --run (they can contain anything a script printed)")
+}
+
+// buildPayload loads the source and any runs into what reports are made from.
+func buildPayload(e exportFlags) (report.Payload, error) {
+	src, err := sourceFrom(e.src)
 	if err != nil {
-		return err
+		return report.Payload{}, err
 	}
-	opts := inventory.Options{ShowAccountIDs: f.showAccounts}
+	opts := inventory.Options{ShowAccountIDs: e.src.showAccounts}
 	mask := inventory.MaskAccountID
-	if f.showAccounts {
+	if e.src.showAccounts {
 		mask = nil
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	snap, err := src.Load(ctx, opts)
 	if err != nil {
-		return fmt.Errorf("loading %s: %w", src.Label(), err)
+		return report.Payload{}, fmt.Errorf("loading %s: %w", src.Label(), err)
 	}
 	payload := report.Payload{
 		Info: report.Info{
-			Version: moduleVersion(), Label: src.Label(), Masked: !f.showAccounts,
+			Version: moduleVersion(), Label: src.Label(), Masked: !e.src.showAccounts,
 			Static: report.ModeReport, Generated: time.Now().UTC().Truncate(time.Second),
 		},
 		Snapshot: snap,
 	}
-	for _, path := range runs {
+	for _, path := range e.runs {
 		if _, err := os.Stat(path); err != nil {
-			return fmt.Errorf("--run: %w", err)
+			return report.Payload{}, fmt.Errorf("--run: %w", err)
 		}
 		w := live.NewWatcher(path, 0, mask)
 		w.Poll()
@@ -296,43 +307,212 @@ func exportCmd(args []string, stdout, stderr io.Writer) error {
 		for _, r := range found {
 			// Provisioner output and diagnostic details can quote anything a script printed, so a
 			// shared report leaves them out unless asked.
-			if !*includeOutput {
+			if !e.includeOutput {
 				r = r.Redacted()
 			}
 			payload.Runs = append(payload.Runs, r)
 		}
 	}
 	payload.Info.Live = len(payload.Runs) > 0
+	return payload, nil
+}
 
-	var data []byte
-	target := *out
-	if *format == "html" {
-		if data, err = report.Standalone(web.Assets(), payload); err != nil {
-			return err
-		}
-		if target == "" {
-			target = "infraglass-report.html"
-		}
-	} else {
-		data = []byte(report.Markdown(payload))
-		if target == "" {
-			target = "-"
-		}
+// render produces one report format.
+func render(p report.Payload, format string) ([]byte, error) {
+	switch format {
+	case "html":
+		return report.Standalone(web.Assets(), p)
+	case "markdown", "md":
+		return []byte(report.Markdown(p)), nil
+	case "json":
+		data, err := json.MarshalIndent(report.BuildJSON(p), "", "  ")
+		return append(data, '\n'), err
 	}
-	if target == "-" {
+	return nil, usageError{fmt.Sprintf("--format %q: use html, markdown or json", format)}
+}
+
+// writeOutput writes data to path, or to stdout for "-".
+func writeOutput(path string, data []byte, stdout io.Writer) error {
+	if path == "-" {
 		_, err := stdout.Write(data)
 		return err
 	}
 	// The report holds infrastructure details: readable by its owner only until they share it.
-	if err := writePrivate(target, data); err != nil {
+	return writePrivate(path, data)
+}
+
+// exportCmd writes a static copy of the viewer (one HTML file), a Markdown summary or the JSON
+// report.
+func exportCmd(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("export", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var e exportFlags
+	addExportFlags(fs, &e)
+	format := fs.String("format", "html", "html (a self-contained page), markdown (a pull-request summary) or json (the infraglass.report/v1 contract)")
+	out := fs.String("o", "", "output file, or - for stdout (default infraglass-report.html for html, stdout otherwise)")
+	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, "infraglass: wrote %s (%d resources", target, len(snap.Resources))
-	if n := len(payload.Runs); n > 0 {
-		fmt.Fprintf(stderr, ", %d runs", n)
+	switch *format {
+	case "html", "markdown", "md", "json":
+	default:
+		return usageError{fmt.Sprintf("--format %q: use html, markdown or json", *format)}
 	}
-	fmt.Fprintln(stderr, ")")
+	payload, err := buildPayload(e)
+	if err != nil {
+		return err
+	}
+	data, err := render(payload, *format)
+	if err != nil {
+		return err
+	}
+	target := *out
+	if target == "" {
+		target = "-"
+		if *format == "html" {
+			target = "infraglass-report.html"
+		}
+	}
+	if err := writeOutput(target, data, stdout); err != nil {
+		return err
+	}
+	if target != "-" {
+		fmt.Fprintf(stderr, "infraglass: wrote %s (%d resources", target, len(payload.Snapshot.Resources))
+		if n := len(payload.Runs); n > 0 {
+			fmt.Fprintf(stderr, ", %d runs", n)
+		}
+		fmt.Fprintln(stderr, ")")
+	}
 	return nil
+}
+
+// compareCmd prints what differs between two saved states or plans.
+func compareCmd(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("compare", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	format := fs.String("format", "text", "text, markdown or json")
+	showAccounts := fs.Bool("show-account-ids", false, "show AWS account IDs instead of masking them")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: infraglass compare [flags] BASE.json HEAD.json  (each from terraform show -json)")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return usageError{err.Error()}
+	}
+	if fs.NArg() != 2 {
+		return usageError{"compare takes two files: BASE.json HEAD.json"}
+	}
+	opts := inventory.Options{ShowAccountIDs: *showAccounts}
+	var snaps [2]*inventory.Snapshot
+	for i, path := range fs.Args() {
+		snap, err := source.File{Path: path}.Load(context.Background(), opts)
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		snaps[i] = snap
+	}
+	d := inventory.Diff(snaps[0], snaps[1])
+	switch *format {
+	case "json":
+		data, err := json.MarshalIndent(map[string]any{"schema": "infraglass.compare/v1", "base": fs.Arg(0), "head": fs.Arg(1), "diff": d}, "", "  ")
+		if err != nil {
+			return err
+		}
+		_, err = stdout.Write(append(data, '\n'))
+		return err
+	case "markdown", "md":
+		_, err := io.WriteString(stdout, report.CompareMarkdown(fs.Arg(0), fs.Arg(1), d))
+		return err
+	case "text":
+		fmt.Fprintf(stdout, "%s → %s: %d added, %d removed, %d changed, %d unchanged\n", fs.Arg(0), fs.Arg(1), len(d.Added), len(d.Removed), len(d.Changed), d.Same)
+		for _, a := range d.Added {
+			fmt.Fprintf(stdout, "  + %s\n", a)
+		}
+		for _, a := range d.Removed {
+			fmt.Fprintf(stdout, "  - %s\n", a)
+		}
+		for _, c := range d.Changed {
+			paths := make([]string, 0, len(c.Changes))
+			for _, ch := range c.Changes {
+				paths = append(paths, ch.Path)
+			}
+			fmt.Fprintf(stdout, "  ~ %s: %s\n", c.Address, strings.Join(paths, ", "))
+		}
+		return nil
+	}
+	return usageError{fmt.Sprintf("--format %q: use text, markdown or json", *format)}
+}
+
+// errGateFailed makes check exit with status 3.
+var errGateFailed = errors.New("gates failed")
+
+// checkCmd is the CI entry point: it writes the requested reports, prints a short summary and
+// fails (exit status 3) when a --fail-on gate trips.
+func checkCmd(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var e exportFlags
+	addExportFlags(fs, &e)
+	failOn := fs.String("fail-on", "", "comma-separated gates that fail the check (exit 3): "+strings.Join(report.GateNames(), ", "))
+	jsonOut := fs.String("json", "", "write the infraglass.report/v1 JSON here")
+	mdOut := fs.String("markdown", "", "write the Markdown summary here")
+	htmlOut := fs.String("html", "", "write the self-contained HTML report here")
+	if done, err := parseFlags(fs, args); done || err != nil {
+		return err
+	}
+	gates, err := report.ParseGates(*failOn)
+	if err != nil {
+		return usageError{"--fail-on: " + err.Error()}
+	}
+	payload, err := buildPayload(e)
+	if err != nil {
+		return err
+	}
+	result := report.Evaluate(payload, gates)
+	payload.Gate = &result
+	for _, o := range []struct{ path, format string }{{*jsonOut, "json"}, {*mdOut, "markdown"}, {*htmlOut, "html"}} {
+		if o.path == "" {
+			continue
+		}
+		data, err := render(payload, o.format)
+		if err != nil {
+			return err
+		}
+		if err := writeOutput(o.path, data, stdout); err != nil {
+			return err
+		}
+	}
+	printCheckSummary(stdout, payload, result)
+	if !result.Passed {
+		return errGateFailed
+	}
+	return nil
+}
+
+func printCheckSummary(w io.Writer, p report.Payload, g report.GateResult) {
+	s := p.Snapshot
+	fmt.Fprintf(w, "infraglass: %s %s, %d resources", s.Source, s.Label, s.Summary.Resources)
+	if s.Source == inventory.SourcePlan {
+		a := s.Summary.Actions
+		fmt.Fprintf(w, ", +%d ~%d ±%d −%d", a["create"], a["update"], a["replace"], a["delete"])
+	}
+	fmt.Fprintf(w, "\n  risks: %d high, %d medium, %d low · findings: %d high · drift: %d · failed checks: %d\n",
+		s.Summary.Risks["high"], s.Summary.Risks["medium"], s.Summary.Risks["low"], s.Summary.Findings["high"],
+		s.Summary.Drifted, s.Summary.Checks["fail"]+s.Summary.Checks["error"])
+	if len(g.FailOn) == 0 {
+		return
+	}
+	if g.Passed {
+		fmt.Fprintf(w, "  gates passed: %s\n", strings.Join(g.FailOn, ", "))
+		return
+	}
+	fmt.Fprintf(w, "  gates FAILED: %s\n", strings.Join(g.FailOn, ", "))
+	for _, r := range g.Reasons {
+		fmt.Fprintf(w, "    - %s\n", r)
+	}
 }
 
 // writePrivate replaces path with data, readable by its owner only. It writes a new file and

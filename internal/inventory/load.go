@@ -74,6 +74,7 @@ func FromState(state *tfjson.State, opts Options) *Snapshot {
 	} else {
 		snap.Notes = append(snap.Notes, "The state is empty: nothing has been applied yet.")
 	}
+	snap.Checks = checksFrom(state.Checks, func(s string) string { return s })
 	b := newBuilder(snap)
 	for addr, list := range deps {
 		for _, dep := range list {
@@ -115,6 +116,8 @@ func FromPlan(plan *tfjson.Plan, opts Options) *Snapshot {
 			}
 		})
 	}
+	snap.Drift = driftFrom(plan.ResourceDrift)
+	snap.Checks = checksFrom(plan.Checks, func(s string) string { return s })
 	if plan.Complete != nil && !*plan.Complete {
 		snap.Notes = append(snap.Notes, "This plan is incomplete: some changes were deferred to a later plan.")
 	}

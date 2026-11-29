@@ -1,0 +1,157 @@
+name: Infraglass Terraform review
+description: Review a Terraform plan or state in CI. Posts a summary with risks, drift, checks and access findings, keeps an interactive HTML report, and can fail on gates.
+author: ityashag
+branding:
+  icon: eye
+  color: purple
+
+inputs:
+  working-directory:
+    description: Terraform working directory (already initialised) for plan-file or the current state.
+    default: "."
+  plan-file:
+    description: Saved plan file (from terraform plan -out) inside working-directory.
+    default: ""
+  plan:
+    description: JSON from `terraform show -json <planfile>`, instead of plan-file.
+    default: ""
+  state:
+    description: JSON from `terraform show -json`, instead of a plan.
+    default: ""
+  run:
+    description: A recorded apply stream or runs directory to include (from infraglass record).
+    default: ""
+  fail-on:
+    description: Comma-separated gates that fail the step, such as stateful-change,failed-check,high-risk. Empty reports without failing.
+    default: ""
+  comment:
+    description: Post or update one pull-request comment with the summary (needs pull-requests write).
+    default: "true"
+  artifact-name:
+    description: Name of the uploaded artifact holding report.html, report.json and report.md. Empty skips the upload.
+    default: infraglass-report
+  version:
+    description: Infraglass release to install, such as v0.2.0, or "latest".
+    default: latest
+  install:
+    description: Install Infraglass. Set to false to use an infraglass already on PATH.
+    default: "true"
+  github-token:
+    description: Token for the release download and the comment.
+    default: ${{ github.token }}
+
+outputs:
+  passed:
+    description: '"true" when every gate passed.'
+    value: ${{ steps.check.outputs.passed }}
+  json:
+    description: Path of the infraglass.report/v1 JSON.
+    value: ${{ steps.check.outputs.json }}
+  markdown:
+    description: Path of the Markdown summary.
+    value: ${{ steps.check.outputs.markdown }}
+  html:
+    description: Path of the self-contained HTML report.
+    value: ${{ steps.check.outputs.html }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Infraglass
+      id: install
+      if: inputs.install == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        VERSION: ${{ inputs.version }}
+        ACTION_REPO: ityashag/infraglass
+      run: |
+        set -euo pipefail
+        if [ "$VERSION" = latest ]; then
+          VERSION=$(gh release view -R "$ACTION_REPO" --json tagName --jq .tagName)
+        fi
+        case "$RUNNER_OS" in Linux) os=linux ;; macOS) os=darwin ;; Windows) os=windows ;; *) echo "::error::unsupported runner $RUNNER_OS"; exit 1 ;; esac
+        case "$RUNNER_ARCH" in X64) arch=amd64 ;; ARM64) arch=arm64 ;; *) echo "::error::unsupported arch $RUNNER_ARCH"; exit 1 ;; esac
+        ext=tar.gz; [ "$os" = windows ] && ext=zip
+        asset="infraglass_${VERSION#v}_${os}_${arch}.${ext}"
+        dir="$RUNNER_TEMP/infraglass-install"
+        mkdir -p "$dir" && cd "$dir"
+        gh release download "$VERSION" -R "$ACTION_REPO" -p "$asset" -p checksums.txt --clobber
+        grep " ${asset}\$" checksums.txt | sha256sum -c -
+        gh attestation verify "$asset" -R "$ACTION_REPO" >/dev/null
+        if [ "$ext" = zip ]; then unzip -oq "$asset"; else tar -xzf "$asset"; fi
+        bin="$dir/infraglass"; [ "$os" = windows ] && bin="$dir/infraglass.exe"
+        echo "bin=$bin" >> "$GITHUB_OUTPUT"
+
+    - name: Review
+      id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        PLAN_FILE: ${{ inputs.plan-file }}
+        PLAN_JSON: ${{ inputs.plan }}
+        STATE_JSON: ${{ inputs.state }}
+        RUN_PATH: ${{ inputs.run }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        INFRAGLASS: ${{ steps.install.outputs.bin }}
+      run: |
+        set -uo pipefail
+        out="$RUNNER_TEMP/infraglass-report"
+        mkdir -p "$out"
+        args=(check --json "$out/report.json" --markdown "$out/report.md" --html "$out/report.html")
+        if [ -n "$PLAN_JSON" ]; then args+=(--plan "$PLAN_JSON")
+        elif [ -n "$STATE_JSON" ]; then args+=(--state "$STATE_JSON")
+        elif [ -n "$PLAN_FILE" ]; then args+=(--plan-file "$PLAN_FILE")
+        fi
+        [ -n "$RUN_PATH" ] && args+=(--run "$RUN_PATH")
+        [ -n "$FAIL_ON" ] && args+=(--fail-on "$FAIL_ON")
+        set +e
+        "${INFRAGLASS:-infraglass}" "${args[@]}"
+        status=$?
+        set -e
+        case "$status" in
+          0) passed=true ;;
+          3) passed=false ;;
+          *) echo "::error::infraglass check failed with status $status"; exit "$status" ;;
+        esac
+        {
+          echo "passed=$passed"
+          echo "json=$out/report.json"
+          echo "markdown=$out/report.md"
+          echo "html=$out/report.html"
+        } >> "$GITHUB_OUTPUT"
+        cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Comment on the pull request
+      if: inputs.comment == 'true' && github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        REPORT: ${{ steps.check.outputs.markdown }}
+      run: |
+        set -euo pipefail
+        marker='<!-- infraglass-report -->'
+        body=$(printf '%s\n%s\n' "$marker" "$(head -c 60000 "$REPORT")")
+        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -1)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$id" -f body="$body" >/dev/null
+        else
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -f body="$body" >/dev/null
+        fi
+
+    - name: Keep the reports
+      if: inputs.artifact-name != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/infraglass-report/
+        retention-days: 14
+
+    - name: Fail on gates
+      if: steps.check.outputs.passed == 'false'
+      shell: bash
+      run: |
+        echo "::error::Infraglass gates failed. See the job summary for the reasons."
+        exit 1

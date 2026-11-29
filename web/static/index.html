@@ -24,7 +24,8 @@
   <div class="seg" role="group" aria-label="View">
     <button type="button" data-view="graph" aria-pressed="true" title="Graph (G)">Graph</button>
     <button type="button" data-view="table" aria-pressed="false" title="Table (T)">Table</button>
-    <button type="button" data-view="timeline" aria-pressed="false" title="Timeline of the selected run (L)">Timeline</button>
+    <button type="button" data-view="explore" aria-pressed="false" title="Network, identity and DynamoDB explorers (E)">Explore</button>
+    <button type="button" data-view="runs" aria-pressed="false" title="Run history, timeline and logs (L)">Runs</button>
   </div>
   <button type="button" class="btn" id="reload" title="Read the state or plan again (R)">Reload</button>
   <button type="button" class="btn" id="export" title="Download the graph as SVG">Export</button>
@@ -59,7 +60,8 @@
         <tbody id="rows"></tbody>
       </table>
     </section>
-    <section class="view" id="timeline-view" hidden aria-label="Run timeline"></section>
+    <section class="view" id="explore-view" hidden aria-label="Explorers"></section>
+    <section class="view" id="runs-view" hidden aria-label="Runs"></section>
   </main>
 
   <aside class="panel" id="panel" hidden aria-label="Resource details">
@@ -98,7 +100,7 @@
     <div class="dialog-head"><h3 id="help-title">Keyboard shortcuts</h3><button type="button" class="btn icon ghost" id="help-close" title="Close">×</button></div>
     <dl class="keys">
       <dt><kbd>/</kbd></dt><dd>Search resources</dd>
-      <dt><kbd>G</kbd> <kbd>T</kbd> <kbd>L</kbd></dt><dd>Graph, table, timeline</dd>
+      <dt><kbd>G</kbd> <kbd>T</kbd> <kbd>E</kbd> <kbd>L</kbd></dt><dd>Graph, table, explore, runs</dd>
       <dt><kbd>F</kbd></dt><dd>Fit the graph to the screen</dd>
       <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in and out</dd>
       <dt><kbd>[</kbd></dt><dd>Show or hide the sidebar</dd>

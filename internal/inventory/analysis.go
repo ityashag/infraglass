@@ -1,0 +1,269 @@
+package inventory
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+
+	tfjson "github.com/hashicorp/terraform-json"
+
+	"github.com/ityashag/infraglass/internal/policy"
+	"github.com/ityashag/infraglass/internal/redact"
+)
+
+// Risk kinds.
+const (
+	RiskStatefulReplace = "stateful-replace"
+	RiskStatefulDelete  = "stateful-delete"
+	RiskDependents      = "dependents-affected"
+	RiskDrift           = "drift"
+	RiskFailedCheck     = "failed-check"
+	RiskNewAccess       = "risky-access"
+)
+
+// Risk is something a reviewer should look at before applying a plan, or a problem in a state.
+type Risk struct {
+	Severity string `json:"severity"`
+	Kind     string `json:"kind"`
+	Address  string `json:"address,omitempty"`
+	Message  string `json:"message"`
+}
+
+// Drift is a resource that changed outside Terraform, as Terraform found when it refreshed.
+type Drift struct {
+	Address string   `json:"address"`
+	Action  string   `json:"action"`
+	Changes []Change `json:"changes,omitempty"`
+}
+
+// Check is the result of a precondition, postcondition, check block or variable validation.
+type Check struct {
+	Address  string   `json:"address"`
+	Kind     string   `json:"kind"`
+	Status   string   `json:"status"`
+	Problems []string `json:"problems,omitempty"`
+}
+
+// statefulTypes hold data that a replace or delete destroys.
+var statefulTypes = map[string]bool{
+	"aws_db_instance": true, "aws_rds_cluster": true, "aws_rds_cluster_instance": true, "aws_dynamodb_table": true,
+	"aws_s3_bucket": true, "aws_kms_key": true, "aws_efs_file_system": true, "aws_ebs_volume": true,
+	"aws_elasticache_cluster": true, "aws_elasticache_replication_group": true, "aws_redshift_cluster": true,
+	"aws_docdb_cluster": true, "aws_neptune_cluster": true, "aws_opensearch_domain": true, "aws_elasticsearch_domain": true,
+	"aws_secretsmanager_secret": true, "aws_ecr_repository": true, "aws_cloudwatch_log_group": true, "aws_msk_cluster": true,
+	"aws_kinesis_stream": true, "aws_sqs_queue": true, "aws_backup_vault": true, "aws_fsx_lustre_file_system": true,
+	"google_sql_database_instance": true, "google_storage_bucket": true, "google_bigquery_dataset": true,
+	"google_bigquery_table": true, "google_spanner_instance": true, "google_spanner_database": true, "google_kms_crypto_key": true,
+	"google_compute_disk": true, "google_redis_instance": true, "google_bigtable_instance": true,
+	"azurerm_storage_account": true, "azurerm_mssql_database": true, "azurerm_postgresql_flexible_server": true,
+	"azurerm_mysql_flexible_server": true, "azurerm_cosmosdb_account": true, "azurerm_key_vault": true,
+	"azurerm_managed_disk": true, "azurerm_redis_cache": true, "kubernetes_persistent_volume_claim": true,
+	"kubernetes_persistent_volume": true,
+}
+
+// IsStateful reports whether replacing or deleting a resource of this type destroys data.
+func IsStateful(resourceType string) bool {
+	return statefulTypes[resourceType]
+}
+
+// dependencyKinds are the edge kinds that mean "From needs To" (access grants don't).
+func isDependencyEdge(e *Edge) bool {
+	for _, k := range e.Kinds {
+		if k == EdgeReference || k == EdgeDependsOn || k == EdgeValue {
+			return true
+		}
+	}
+	return false
+}
+
+// Dependents returns the resources that depend on addr directly and through other resources,
+// each sorted.
+func (s *Snapshot) Dependents(addr string) (direct, all []string) {
+	users := map[string][]string{}
+	for _, e := range s.Edges {
+		if isDependencyEdge(e) {
+			users[e.To] = append(users[e.To], e.From)
+		}
+	}
+	seen := map[string]bool{addr: true}
+	queue := []string{addr}
+	for len(queue) > 0 {
+		cur := queue[0]
+		queue = queue[1:]
+		for _, u := range users[cur] {
+			if seen[u] {
+				continue
+			}
+			seen[u] = true
+			all = append(all, u)
+			if cur == addr {
+				direct = append(direct, u)
+			}
+			queue = append(queue, u)
+		}
+	}
+	sort.Strings(direct)
+	sort.Strings(all)
+	return direct, all
+}
+
+// analyse fills in blast-radius counts and the review risks. It runs after links are built.
+func (b *builder) analyse(mask func(string) string) {
+	s := b.snap
+	for _, r := range s.Resources {
+		direct, all := s.Dependents(r.Address)
+		r.DirectDependents, r.Dependents = len(direct), len(all)
+	}
+	for _, d := range s.Drift {
+		if r := b.byAddr[d.Address]; r != nil {
+			r.Drifted = true
+		}
+		s.Risks = append(s.Risks, Risk{
+			Severity: policy.SeverityMedium, Kind: RiskDrift, Address: d.Address,
+			Message: "Changed outside Terraform since the last apply; this plan will " + driftVerb(d.Action),
+		})
+	}
+	for _, c := range s.Checks {
+		switch c.Status {
+		case string(tfjson.CheckStatusFail), string(tfjson.CheckStatusError):
+			msg := fmt.Sprintf("%s %s %s", checkKindLabel(c.Kind), c.Address, c.Status)
+			if len(c.Problems) > 0 {
+				msg += ": " + c.Problems[0]
+			}
+			s.Risks = append(s.Risks, Risk{Severity: policy.SeverityHigh, Kind: RiskFailedCheck, Address: checkResource(c), Message: msg})
+		case string(tfjson.CheckStatusUnknown):
+			s.Risks = append(s.Risks, Risk{
+				Severity: policy.SeverityLow, Kind: RiskFailedCheck, Address: checkResource(c),
+				Message: fmt.Sprintf("%s %s can only be checked during apply", checkKindLabel(c.Kind), c.Address),
+			})
+		}
+	}
+	if s.Source != SourcePlan {
+		sortRisks(s.Risks)
+		return
+	}
+	for _, r := range s.Resources {
+		switch r.Action {
+		case ActionReplace, ActionDelete:
+			verb := map[string]string{ActionReplace: "Replacing", ActionDelete: "Deleting"}[r.Action]
+			if IsStateful(r.Type) {
+				kind := RiskStatefulReplace
+				if r.Action == ActionDelete {
+					kind = RiskStatefulDelete
+				}
+				s.Risks = append(s.Risks, Risk{
+					Severity: policy.SeverityHigh, Kind: kind, Address: r.Address,
+					Message: fmt.Sprintf("%s %s destroys the data it holds", verb, r.Type),
+				})
+			}
+			if r.Dependents > 0 {
+				s.Risks = append(s.Risks, Risk{
+					Severity: policy.SeverityMedium, Kind: RiskDependents, Address: r.Address,
+					Message: fmt.Sprintf("%s it affects %d resource%s that depend on it (%d directly)", verb, r.Dependents, plural(r.Dependents), r.DirectDependents),
+				})
+			}
+		case ActionCreate, ActionUpdate:
+			for _, f := range r.Findings {
+				if f.Severity == policy.SeverityHigh {
+					s.Risks = append(s.Risks, Risk{
+						Severity: policy.SeverityHigh, Kind: RiskNewAccess, Address: r.Address,
+						Message: fmt.Sprintf("This %s brings in a risky policy: %s", r.Action, f.Message),
+					})
+				}
+			}
+		}
+	}
+	for i := range s.Risks {
+		s.Risks[i].Message = mask(s.Risks[i].Message)
+	}
+	sortRisks(s.Risks)
+}
+
+func sortRisks(rs []Risk) {
+	rank := map[string]int{policy.SeverityHigh: 0, policy.SeverityMedium: 1, policy.SeverityLow: 2}
+	sort.SliceStable(rs, func(i, j int) bool {
+		if rank[rs[i].Severity] != rank[rs[j].Severity] {
+			return rank[rs[i].Severity] < rank[rs[j].Severity]
+		}
+		return rs[i].Address < rs[j].Address
+	})
+}
+
+func driftVerb(action string) string {
+	switch action {
+	case ActionDelete:
+		return "recreate it (it was deleted)"
+	default:
+		return "put it back as configured"
+	}
+}
+
+func checkKindLabel(kind string) string {
+	switch kind {
+	case "resource":
+		return "Condition on"
+	case "output_value":
+		return "Condition on output"
+	case "check":
+		return "Check"
+	case "var":
+		return "Validation of"
+	}
+	return "Check"
+}
+
+// checkResource is the resource a check is about, when it is about one.
+func checkResource(c Check) string {
+	if c.Kind == "resource" {
+		return c.Address
+	}
+	return ""
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// driftFrom reads a plan's resource_drift into Drift entries, showing only masked values.
+func driftFrom(changes []*tfjson.ResourceChange) []Drift {
+	var out []Drift
+	for _, rc := range changes {
+		if rc == nil || rc.Change == nil {
+			continue
+		}
+		d := Drift{Address: rc.Address, Action: actionOf(rc.Change.Actions)}
+		if d.Action == ActionNoOp {
+			continue
+		}
+		before := normalise(rc.Change.Before)
+		after := normalise(rc.Change.After)
+		shownBefore := hideSecrets(applySensitive(before, normalise(rc.Change.BeforeSensitive)), 0)
+		shownAfter := hideSecrets(applySensitive(after, normalise(rc.Change.AfterSensitive)), 0)
+		d.Changes, _ = diffValues(before, after, shownBefore, shownAfter, nil)
+		out = append(out, d)
+	}
+	return out
+}
+
+// checksFrom reads a plan's or state's checks. Problem messages come from the configuration's
+// error_message, which can interpolate values, so they are scrubbed.
+func checksFrom(results []tfjson.CheckResultStatic, mask func(string) string) []Check {
+	var out []Check
+	for _, r := range results {
+		c := Check{Address: r.Address.ToDisplay, Kind: string(r.Address.Kind), Status: string(r.Status)}
+		for _, inst := range r.Instances {
+			for _, p := range inst.Problems {
+				msg := strings.TrimSpace(p.Message)
+				if msg != "" && len(c.Problems) < 10 {
+					c.Problems = append(c.Problems, mask(redact.Text(msg)))
+				}
+			}
+		}
+		out = append(out, c)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Address < out[j].Address })
+	return out
+}

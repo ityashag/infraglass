@@ -47,12 +47,33 @@ func Markdown(p Payload) string {
 		fmt.Fprintf(&b, "> %s\n\n", cell(n))
 	}
 
+	if g := p.Gate; g != nil && len(g.FailOn) > 0 {
+		if g.Passed {
+			fmt.Fprintf(&b, "✅ **Gates passed** (%s)\n\n", cell(strings.Join(g.FailOn, ", ")))
+		} else {
+			fmt.Fprintf(&b, "❌ **Gates failed** (%s)\n\n", cell(strings.Join(g.FailOn, ", ")))
+			for i, r := range g.Reasons {
+				if i == 10 {
+					fmt.Fprintf(&b, "- …and %d more\n", len(g.Reasons)-10)
+					break
+				}
+				fmt.Fprintf(&b, "- %s\n", cell(r))
+			}
+			b.WriteString("\n")
+		}
+	}
+	writeRisks(&b, s)
 	if s.Source == inventory.SourcePlan {
 		writeChanges(&b, s)
 	}
+	writeDrift(&b, s)
+	writeChecks(&b, s)
 	writeFindings(&b, s)
 	for _, r := range p.Runs {
 		writeRun(&b, r)
+		if s.Source == inventory.SourcePlan {
+			writeOutcome(&b, Compare(s, r))
+		}
 	}
 
 	fmt.Fprintf(&b, "<sub>Made with [Infraglass](https://github.com/ityashag/infraglass) %s", cell(p.Info.Version))
@@ -128,6 +149,83 @@ func list(items []string, n int) string {
 		return strings.Join(items, ", ")
 	}
 	return fmt.Sprintf("%s and %d more", strings.Join(items[:n], ", "), len(items)-n)
+}
+
+func writeRisks(b *strings.Builder, s *inventory.Snapshot) {
+	if len(s.Risks) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "### Review first: %d high, %d medium, %d low\n\n", s.Summary.Risks[policy.SeverityHigh], s.Summary.Risks[policy.SeverityMedium], s.Summary.Risks[policy.SeverityLow])
+	b.WriteString("| Severity | Resource | Why |\n|---|---|---|\n")
+	for i, r := range s.Risks {
+		if i == maxRows {
+			fmt.Fprintf(b, "| | …and %d more | |\n", len(s.Risks)-maxRows)
+			break
+		}
+		addr := ""
+		if r.Address != "" {
+			addr = code(r.Address)
+		}
+		fmt.Fprintf(b, "| %s | %s | %s |\n", r.Severity, addr, cell(r.Message))
+	}
+	b.WriteString("\n")
+}
+
+func writeDrift(b *strings.Builder, s *inventory.Snapshot) {
+	if len(s.Drift) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "### Drift: %d resource%s changed outside Terraform\n\n", len(s.Drift), map[bool]string{true: "", false: "s"}[len(s.Drift) == 1])
+	for _, d := range s.Drift {
+		var paths []string
+		for _, c := range d.Changes {
+			paths = append(paths, c.Path)
+		}
+		fmt.Fprintf(b, "- %s: %s\n", code(d.Address), cell(list(paths, 5)))
+	}
+	b.WriteString("\n")
+}
+
+func writeChecks(b *strings.Builder, s *inventory.Snapshot) {
+	var bad []inventory.Check
+	for _, c := range s.Checks {
+		if c.Status != "pass" {
+			bad = append(bad, c)
+		}
+	}
+	if len(s.Checks) == 0 {
+		return
+	}
+	if len(bad) == 0 {
+		fmt.Fprintf(b, "**Checks:** all %d passed.\n\n", len(s.Checks))
+		return
+	}
+	b.WriteString("### Checks\n\n| Status | Check | Problem |\n|---|---|---|\n")
+	for _, c := range bad {
+		problem := ""
+		if len(c.Problems) > 0 {
+			problem = c.Problems[0]
+		}
+		fmt.Fprintf(b, "| %s | %s | %s |\n", c.Status, code(c.Address), cell(problem))
+	}
+	b.WriteString("\n")
+}
+
+func writeOutcome(b *strings.Builder, o *Outcome) {
+	if o.Planned == 0 && o.Unplanned == 0 {
+		return
+	}
+	fmt.Fprintf(b, "**Plan vs apply:** %d of %d planned changes applied", o.Applied, o.Planned)
+	if o.Failed > 0 {
+		fmt.Fprintf(b, ", %d failed", o.Failed)
+	}
+	if o.NotAttempted > 0 {
+		fmt.Fprintf(b, ", %d not attempted", o.NotAttempted)
+	}
+	if o.Unplanned > 0 {
+		fmt.Fprintf(b, ", %d not in the plan", o.Unplanned)
+	}
+	b.WriteString(".\n\n")
 }
 
 func writeFindings(b *strings.Builder, s *inventory.Snapshot) {
@@ -211,4 +309,28 @@ func cell(s string) string {
 // code wraps a Terraform address in a code span.
 func code(s string) string {
 	return "`" + strings.NewReplacer("`", "'", "|", `\|`, "\n", " ").Replace(s) + "`"
+}
+
+// CompareMarkdown summarises what differs between two snapshots.
+func CompareMarkdown(base, head string, d inventory.SnapshotDiff) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "## %s → %s\n\n**%d added, %d removed, %d changed**, %d unchanged\n\n", cell(base), cell(head), len(d.Added), len(d.Removed), len(d.Changed), d.Same)
+	if len(d.Added)+len(d.Removed)+len(d.Changed) == 0 {
+		return b.String()
+	}
+	b.WriteString("| | Resource | Attributes |\n|---|---|---|\n")
+	for _, a := range d.Added {
+		fmt.Fprintf(&b, "| + | %s | |\n", code(a))
+	}
+	for _, a := range d.Removed {
+		fmt.Fprintf(&b, "| − | %s | |\n", code(a))
+	}
+	for _, c := range d.Changed {
+		paths := make([]string, 0, len(c.Changes))
+		for _, ch := range c.Changes {
+			paths = append(paths, ch.Path)
+		}
+		fmt.Fprintf(&b, "| ~ | %s | %s |\n", code(c.Address), cell(list(paths, 6)))
+	}
+	return b.String()
 }

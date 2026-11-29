@@ -15,11 +15,29 @@ While it runs:
 - each resource goes **pending → applying → done**, or **failed**, right on the graph;
 - resources that don't exist in the state yet appear as dashed placeholders;
 - the footer shows progress, elapsed time and the totals Terraform reports;
-- the **Timeline** view shows one bar per resource, like a CI pipeline's stage view;
-- **Log** opens the full output, with errors and warnings highlighted.
+- the footer shows progress and opens the run.
 
-When the run finishes, the viewer reloads the state on its own. Earlier runs stay in the run
-picker in the footer.
+When the run finishes, the viewer reloads the state on its own.
+
+## The Runs view
+
+![The Runs view: recorded applies on the left and the log viewer with search and filters](screenshot-runs.png)
+
+**Runs** (key `l`) lists every recorded run, newest first, with its operation, result, length and
+totals. Pick one to see:
+
+- **Timeline:** one bar per resource, like a CI pipeline's stage view. Click a bar to open the
+  resource.
+- **Logs:** every message, with search, and filters by level, event type and resource. Each line
+  links to its resource. **Copy** and **Download** take the lines shown, already redacted.
+- **Plan vs apply:** for an apply of a plan you've loaded, each planned change and what happened
+  to it: *applied*, *failed*, *in progress*, *not attempted*, or *unplanned* (changed by the run
+  but not in the plan).
+
+Free text from Terraform (messages, diagnostics, provisioner output) goes through a secret
+scrubber before the viewer sees it. It removes private keys, credentials in URLs, cloud and
+platform tokens, JWTs, `Authorization` headers and `password=…`-style pairs. It's a safety net,
+not a guarantee, so treat runs as sensitive.
 
 ## Other commands
 

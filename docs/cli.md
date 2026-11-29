@@ -36,8 +36,32 @@ Writes a static copy of the viewer or a summary.
 | `--dir`, `--plan-file`, `--state`, `--plan`, `--terraform`, `--show-account-ids` | | as for `serve` |
 | `--run PATH` | | a recorded stream or runs directory to include (repeatable) |
 | `--include-run-output` | | keep provisioner output and diagnostic details from `--run` (left out by default) |
-| `--format` | `html` | `html` for a self-contained page, `markdown` for a summary |
-| `-o FILE` | `infraglass-report.html` for HTML, standard output for Markdown | output file, `-` for standard output |
+| `--format` | `html` | `html` for a self-contained page, `markdown` for a summary, `json` for the [`infraglass.report/v1`](ci.md#the-json-contract-infraglassreportv1) contract |
+| `-o FILE` | `infraglass-report.html` for HTML, standard output otherwise | output file, `-` for standard output |
+
+## infraglass check
+
+Reviews a plan or state for a pipeline: writes any reports asked for, prints a short summary,
+and exits 3 when a gate fails. See [CI and pipelines](ci.md).
+
+| Flag | Default | |
+|---|---|---|
+| `--dir`, `--plan-file`, `--state`, `--plan`, `--terraform`, `--show-account-ids`, `--run`, `--include-run-output` | | as for `export` |
+| `--fail-on GATES` | none | comma-separated: `high-risk`, `risk`, `stateful-change`, `delete`, `high-finding`, `finding`, `drift`, `failed-check`, `failed-run` |
+| `--json FILE` | | write the `infraglass.report/v1` JSON |
+| `--markdown FILE` | | write the Markdown summary |
+| `--html FILE` | | write the self-contained HTML report |
+
+## infraglass compare BASE.json HEAD.json
+
+Compares two snapshots from `terraform show -json` (two states, two plans, or one of each):
+resources added, removed and changed, with the attribute paths that differ. Values are masked as
+in the viewer.
+
+| Flag | Default | |
+|---|---|---|
+| `--format` | `text` | `text`, `markdown`, or `json` (`infraglass.compare/v1`) |
+| `--show-account-ids` | | don't mask AWS account IDs |
 
 ## infraglass demo
 
@@ -65,4 +89,5 @@ For `serve`, `demo` and `healthcheck`, these fill flags not given on the command
 |---|---|
 | 0 | success |
 | 1 | an error, such as a failed apply in `record` or unreadable input |
-| 2 | a usage error, such as an unknown flag |
+| 2 | a usage error, such as an unknown flag or gate |
+| 3 | `check` only: a gate in `--fail-on` failed (the reports are still written) |

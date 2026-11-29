@@ -40,4 +40,12 @@ TF
 terraform plan -input=false -no-color -var release=v2 -out=broken.tfplan >/dev/null
 terraform apply -input=false -json broken.tfplan >"${out}/apply_errored.jsonl" || true
 
+# Check results: a failing check block and a passing precondition.
+checks="$(mktemp -d)"
+cp -R "${repo}/testdata/terraform/checks/." "$checks/"
+(cd "$checks" && terraform init -input=false -no-color >/dev/null &&
+  terraform plan -input=false -no-color -out=checks.tfplan >/dev/null &&
+  terraform show -json checks.tfplan >"${out}/plan_checks.json")
+rm -rf "$checks"
+
 echo "Fixtures written to ${out} with $(terraform version | head -1)."

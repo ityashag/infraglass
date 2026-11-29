@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"flag"
 	"net"
@@ -219,5 +220,75 @@ func TestExportTightensAnExistingReport(t *testing.T) {
 	}
 	if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(out), ".report.html.*")); len(matches) != 0 {
 		t.Errorf("temporary files left behind: %v", matches)
+	}
+}
+
+func TestCheckWritesReportsAndFailsGates(t *testing.T) {
+	dir := t.TempDir()
+	jsonPath, mdPath := filepath.Join(dir, "r.json"), filepath.Join(dir, "r.md")
+	var out, errOut bytes.Buffer
+	err := run([]string{"check", "--plan", fixturePath("plan_change.json"), "--fail-on", "delete", "--json", jsonPath, "--markdown", mdPath}, nil, &out, &errOut)
+	if !errors.Is(err, errGateFailed) {
+		t.Fatalf("err = %v, want the gate to fail", err)
+	}
+	if !strings.Contains(out.String(), "gates FAILED: delete") {
+		t.Errorf("summary = %q", out.String())
+	}
+	var rep map[string]any
+	data, _ := os.ReadFile(jsonPath)
+	if err := json.Unmarshal(data, &rep); err != nil || rep["schema"] != "infraglass.report/v1" {
+		t.Fatalf("json report = %s (%v)", data, err)
+	}
+	if gate, _ := rep["gate"].(map[string]any); gate == nil || gate["passed"] != false {
+		t.Errorf("gate in report = %v", rep["gate"])
+	}
+	md, _ := os.ReadFile(mdPath)
+	if !strings.Contains(string(md), "Gates failed") {
+		t.Errorf("markdown lacks the gate result")
+	}
+
+	out.Reset()
+	if err := run([]string{"check", "--plan", fixturePath("plan_change.json"), "--fail-on", "drift,failed-check"}, nil, &out, &errOut); err != nil {
+		t.Errorf("clean plan failed: %v", err)
+	}
+	if _, ok := errors.AsType[usageError](run([]string{"check", "--state", fixturePath("state.json"), "--fail-on", "bogus"}, nil, &out, &errOut)); !ok {
+		t.Errorf("an unknown gate wasn't a usage error")
+	}
+}
+
+func TestExportJSONToStdout(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run([]string{"export", "--state", fixturePath("state.json"), "--format", "json"}, nil, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"schema": "infraglass.report/v1"`) {
+		t.Errorf("stdout = %.200s", out.String())
+	}
+}
+
+func TestCompare(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run([]string{"compare", fixturePath("state.json"), fixturePath("plan_change.json")}, nil, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "1 added") || !strings.Contains(out.String(), "+ module.logs_removed.terraform_data.group") {
+		t.Errorf("text = %s", out.String())
+	}
+	out.Reset()
+	if err := run([]string{"compare", "--format", "json", fixturePath("state.json"), fixturePath("state.json")}, nil, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"schema": "infraglass.compare/v1"`) || !strings.Contains(out.String(), `"unchanged": 7`) {
+		t.Errorf("json = %.300s", out.String())
+	}
+	out.Reset()
+	if err := run([]string{"compare", "--format", "markdown", fixturePath("state.json"), fixturePath("plan_change.json")}, nil, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "| + | `module.logs_removed.terraform_data.group`") {
+		t.Errorf("markdown = %s", out.String())
+	}
+	if _, ok := errors.AsType[usageError](run([]string{"compare", "only-one.json"}, nil, &out, &errOut)); !ok {
+		t.Error("one file was accepted")
 	}
 }

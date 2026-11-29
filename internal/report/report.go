@@ -44,6 +44,7 @@ type Payload struct {
 	Snapshot *inventory.Snapshot `json:"snapshot"`
 	Runs     []*live.Run         `json:"runs,omitempty"`
 	Frames   []live.Frame        `json:"frames,omitempty"`
+	Gate     *GateResult         `json:"gate,omitempty"`
 }
 
 // The tags in index.html that a static copy rewrites. Tests check they are present, so a change

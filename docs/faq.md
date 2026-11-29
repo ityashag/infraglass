@@ -29,10 +29,23 @@ to the viewer on `127.0.0.1`.
 
 ## Can my team share one viewer?
 
-Today it's designed for one person on their own machine. To share, send an exported HTML report.
-For a shared viewer, put it behind your own TLS proxy with `--allow-remote --allow-host <name>`
-and read [SECURITY.md](https://github.com/ityashag/infraglass/blob/main/SECURITY.md) first. A team
-server with sign-in is on the roadmap.
+Today it's designed for one person on their own machine. To share, send an exported HTML report,
+or keep the GitHub Action's report as an artefact. For a shared viewer, put it behind your own TLS
+proxy with `--allow-remote --allow-host <name>` and read
+[SECURITY.md](https://github.com/ityashag/infraglass/blob/main/SECURITY.md) first. A possible team
+mode, which would receive redacted reports rather than state, is described in the
+[roadmap](roadmap.md#research-a-team-or-central-mode).
+
+## Can I edit Terraform visually?
+
+Not yet. Infraglass is read-only. A visual editor that makes minimal, reviewable edits to your
+`.tf` files and never applies anything is researched in the
+[roadmap](roadmap.md#research-a-visual-terraform-editor).
+
+## Can it show what's in my DynamoDB tables?
+
+No. The [DynamoDB explorer](explore.md#dynamodb) shows each table's keys, indexes, settings and who
+reads or writes it, all from the state. It never reads items.
 
 ## How big can a state be?
 
@@ -43,8 +56,10 @@ view; the graph is still one click away. Files up to 512 MB are accepted.
 
 - **`terraform graph`** draws configuration dependencies only. It shows no state, no access, no
   plans and no runs.
-- **Terraform visualisers** (Rover, Blast Radius, tfmap and others) draw a graph of the
-  configuration or state. Infraglass adds who can access what, attribute-level plan review, live
-  applies with a timeline, and shareable reports.
+- **Terraform visualisers** (Rover, InfraMap, Blast Radius and others) draw a graph of the
+  configuration or state. Infraglass adds who can access what, attribute-level plan review with
+  risks and blast radius, network and data explorers, live applies with logs, and CI gates.
 - **HCP Terraform, Spacelift and similar platforms** run Terraform for you. Infraglass leaves your
   workflow as it is and only reads its output.
+
+There's a longer comparison in the [roadmap](roadmap.md#competitors-and-where-infraglass-stands).

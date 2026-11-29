@@ -24,6 +24,23 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ### Added
 
+- Review first: risks ranked by severity for stateful resources replaced or deleted, failed
+  checks, drift, and changes to resources others depend on; a blast radius for every resource,
+  with a graph highlight; drift from `resource_drift`; and check results (preconditions,
+  postconditions, `check` blocks and variable validations).
+- `infraglass check`, with `--fail-on` gates and exit status 3, and the `infraglass.report/v1`
+  JSON contract (also `export --format json`), including plan-vs-apply outcomes for runs.
+- A GitHub Action (`uses: ityashag/infraglass`) that verifies the release it installs, writes the
+  job summary, keeps one pull-request comment up to date, uploads reports and fails on gates.
+- `infraglass compare` for two states or plans, as text, Markdown or JSON.
+- Explorers: network (VPCs, subnets with why each is public or private, route tables, gateways,
+  placement, security groups and internet exposure), identity (roles, trust, attachments with
+  evaluation status, users, what runs as a role and what it can reach, resource policies) and
+  DynamoDB (keys, indexes, streams and consumers, TTL, encryption, backups, readers and writers).
+- A Runs view: run history, timeline, a log viewer with search and filters, copy and redacted
+  download, and a plan-vs-apply table.
+- A larger demo stack with a VPC, load balancer, database, bastion and a DynamoDB table with
+  indexes and a stream.
 - Plan review: a before-and-after view of every attribute an update or replace changes, marking
   the attributes that force a replacement. Changed secrets show as changes but stay masked.
 - `infraglass export`: one self-contained HTML file of the viewer and its data (state or plan,
