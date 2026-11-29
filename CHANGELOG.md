@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-29
+
 ### Added
 
 - `infraglass serve`: one picture of a Terraform state or saved plan. It shows every resource,
@@ -18,3 +20,6 @@ All notable changes are listed here. The project follows [semantic versioning](h
 - `infraglass demo`: a sample AWS stack with a simulated apply, no Terraform needed.
 - Security: loopback-only by default, session token, Host checks, strict CSP, read-only API,
   sensitive-value and account-ID masking.
+
+[Unreleased]: https://github.com/ityashag/infraglass/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ityashag/infraglass/releases/tag/v0.1.0
