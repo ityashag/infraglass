@@ -1,0 +1,9 @@
+# Only what the build needs goes into the build context.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!web/
+**/*_test.go
+**/testdata
