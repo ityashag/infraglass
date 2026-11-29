@@ -256,6 +256,7 @@ func exportCmd(args []string, stdout, stderr io.Writer) error {
 	var runs stringList
 	fs.Var(&runs, "run", "a recorded stream (.jsonl) or a runs directory to include (repeatable)")
 	format := fs.String("format", "html", "html (a self-contained page) or markdown (a summary for pull requests)")
+	includeOutput := fs.Bool("include-run-output", false, "keep provisioner output and diagnostic details from --run (they can contain anything a script printed)")
 	out := fs.String("o", "", "output file, or - for stdout (default infraglass-report.html for html, stdout for markdown)")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
@@ -292,7 +293,14 @@ func exportCmd(args []string, stdout, stderr io.Writer) error {
 		w := live.NewWatcher(path, 0, mask)
 		w.Poll()
 		found, _ := w.Runs()
-		payload.Runs = append(payload.Runs, found...)
+		for _, r := range found {
+			// Provisioner output and diagnostic details can quote anything a script printed, so a
+			// shared report leaves them out unless asked.
+			if !*includeOutput {
+				r = r.Redacted()
+			}
+			payload.Runs = append(payload.Runs, r)
+		}
 	}
 	payload.Info.Live = len(payload.Runs) > 0
 
@@ -316,7 +324,7 @@ func exportCmd(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	// The report holds infrastructure details: readable by its owner only until they share it.
-	if err := os.WriteFile(target, data, 0o600); err != nil {
+	if err := writePrivate(target, data); err != nil {
 		return err
 	}
 	fmt.Fprintf(stderr, "infraglass: wrote %s (%d resources", target, len(snap.Resources))
@@ -325,6 +333,33 @@ func exportCmd(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintln(stderr, ")")
 	return nil
+}
+
+// writePrivate replaces path with data, readable by its owner only. It writes a new file and
+// renames it into place, so an existing file's wider permissions are never kept.
+func writePrivate(path string, data []byte) (err error) {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.tmp") // created with mode 0600
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil && runtime.GOOS != "windows" {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // healthcheckCmd checks that a viewer on this machine answers, for a container HEALTHCHECK.

@@ -3,6 +3,7 @@ package live
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -269,5 +270,37 @@ func TestApplyAfterPlanSummaryIsRunningAgain(t *testing.T) {
 	run.Apply([]byte(`{"type":"apply_start","hook":{"resource":{"addr":"a.b"},"action":"create"}}`))
 	if run.Status != StatusRunning {
 		t.Errorf("status = %q, want running", run.Status)
+	}
+}
+
+func TestProvisionerOutputIsKeptApartAndRedactedForSharing(t *testing.T) {
+	run := NewRun("r", nil)
+	for _, l := range []string{
+		`{"type":"version","ui":"1.3"}`,
+		`{"type":"apply_start","hook":{"resource":{"addr":"a.b"},"action":"create"}}`,
+		`{"@message":"a.b (local-exec): SYNTHETIC-OUTPUT-1 db_password=hunter2","type":"provision_progress","hook":{"resource":{"addr":"a.b"},"provisioner":"local-exec","output":"SYNTHETIC-OUTPUT-1 db_password=hunter2"}}`,
+		`{"type":"diagnostic","@level":"error","diagnostic":{"severity":"error","summary":"local-exec provisioner error","detail":"SYNTHETIC-DETAIL-2","address":"a.b"}}`,
+	} {
+		run.Apply([]byte(l))
+	}
+	st := run.Resources["a.b"]
+	if len(st.Output) != 1 || len(st.Messages) != 0 {
+		t.Fatalf("output = %v, messages = %v", st.Output, st.Messages)
+	}
+	if strings.Contains(st.Output[0], "hunter2") {
+		t.Errorf("a secret-shaped value was kept: %q", st.Output[0])
+	}
+	shared := run.Redacted()
+	data, _ := json.Marshal(shared)
+	for _, leak := range []string{"SYNTHETIC-OUTPUT-1", "SYNTHETIC-DETAIL-2", "hunter2"} {
+		if strings.Contains(string(data), leak) {
+			t.Errorf("redacted run still contains %q", leak)
+		}
+	}
+	if !shared.OutputOmitted || shared.Diagnostics[0].Summary == "" || shared.Status != StatusFailed {
+		t.Errorf("redaction removed too much: %+v", shared)
+	}
+	if run.Resources["a.b"].Output == nil {
+		t.Errorf("Redacted changed the original run")
 	}
 }

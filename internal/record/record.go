@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -51,6 +52,14 @@ func Copy(in io.Reader, path string, out, errOut io.Writer) (res Result, err err
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) // #nosec G304 -- see above
 	if err != nil {
 		return res, err
+	}
+	// The mode above applies only when the file is created: tighten an existing file too, since
+	// a stream can carry provisioner output.
+	if runtime.GOOS != "windows" {
+		if err := f.Chmod(0o600); err != nil {
+			_ = f.Close()
+			return res, fmt.Errorf("restricting %s to its owner: %w", path, err)
+		}
 	}
 	defer func() {
 		if cerr := f.Close(); cerr != nil && err == nil {
