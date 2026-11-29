@@ -4,6 +4,12 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Security
+
+- Shared reports now leave out diagnostic summaries too, not only their details: in the run's
+  diagnostics, each resource's errors and the log. A summary can quote a value the secret
+  scrubber doesn't recognise. What failed, where and with what severity is kept.
+
 ### Fixed
 
 - Risks from check results always name what they're about (`check.health`, `var.replicas`,

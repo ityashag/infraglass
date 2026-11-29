@@ -168,6 +168,8 @@ const secretStream = `{"type":"version","ui":"1.3","terraform":"1.17.2"}
 {"type":"apply_start","hook":{"resource":{"addr":"terraform_data.network"},"action":"create"}}
 {"@message":"terraform_data.network (local-exec): SYNTHETIC-PROVISIONER-OUTPUT api_key=AKIAIOSFODNN7EXAMPLE","type":"provision_progress","hook":{"resource":{"addr":"terraform_data.network"},"provisioner":"local-exec","output":"SYNTHETIC-PROVISIONER-OUTPUT api_key=AKIAIOSFODNN7EXAMPLE"}}
 {"type":"apply_complete","hook":{"resource":{"addr":"terraform_data.network"},"action":"create","id_key":"id","id_value":"x"}}
+{"type":"apply_start","hook":{"resource":{"addr":"terraform_data.service"},"action":"create"}}
+{"@level":"error","@message":"Error: SYNTHETIC-DIAGNOSTIC-SUMMARY for terraform_data.service","type":"diagnostic","diagnostic":{"severity":"error","summary":"SYNTHETIC-DIAGNOSTIC-SUMMARY for terraform_data.service","detail":"SYNTHETIC-DIAGNOSTIC-DETAIL","address":"terraform_data.service"}}
 {"type":"change_summary","changes":{"add":1,"operation":"apply"}}
 `
 
@@ -187,12 +189,22 @@ func TestExportLeavesRunOutputOutUnlessAsked(t *testing.T) {
 		b, _ := os.ReadFile(out)
 		return string(b)
 	}
-	if html := export(); strings.Contains(html, "SYNTHETIC-PROVISIONER-OUTPUT") || strings.Contains(html, "AKIAIOSFODNN7EXAMPLE") || !strings.Contains(html, `"output_omitted":true`) {
-		t.Errorf("default export kept provisioner output")
+	for _, format := range []string{"html", "markdown", "json"} {
+		out := export("--format", format)
+		for _, leak := range []string{"SYNTHETIC-PROVISIONER-OUTPUT", "AKIAIOSFODNN7EXAMPLE", "SYNTHETIC-DIAGNOSTIC-SUMMARY", "SYNTHETIC-DIAGNOSTIC-DETAIL"} {
+			if strings.Contains(out, leak) {
+				t.Errorf("default %s export kept %s", format, leak)
+			}
+		}
+	}
+	if html := export(); !strings.Contains(html, `"output_omitted":true`) || !strings.Contains(html, `"phase":"errored"`) {
+		t.Errorf("default export lost what failed, or doesn't say what it left out")
 	}
 	html := export("--include-run-output")
-	if !strings.Contains(html, "SYNTHETIC-PROVISIONER-OUTPUT") {
-		t.Errorf("--include-run-output dropped the output")
+	for _, kept := range []string{"SYNTHETIC-PROVISIONER-OUTPUT", "SYNTHETIC-DIAGNOSTIC-SUMMARY", "SYNTHETIC-DIAGNOSTIC-DETAIL"} {
+		if !strings.Contains(html, kept) {
+			t.Errorf("--include-run-output dropped %s", kept)
+		}
 	}
 	if strings.Contains(html, "AKIAIOSFODNN7EXAMPLE") {
 		t.Errorf("a key survived even with --include-run-output")

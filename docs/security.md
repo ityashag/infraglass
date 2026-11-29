@@ -35,7 +35,7 @@ to report a vulnerability privately, are in
 - AWS account IDs are masked (`••••••••9012`) unless you pass `--show-account-ids`.
 - Recorded runs and exported reports are owner-only (`0600`), even when they replace a file.
 - Run text goes through a secret scrubber, and shared reports leave out provisioner output and
-  diagnostic details unless you pass `--include-run-output`.
+  diagnostic messages unless you pass `--include-run-output`.
 - Policies inside values Terraform marks sensitive are never parsed.
 
 ## How the code is checked

@@ -60,7 +60,7 @@ running it can't change anything and can't leak more than the person running it 
   an existing file before appending.
 - Every line kept from a run goes through a secret scrubber (access keys, tokens, JWTs, private
   keys, credentials in URLs, `password=`-style pairs). It is best effort, so shared reports also
-  leave out provisioner output and diagnostic details unless you pass `--include-run-output`.
+  leave out provisioner output and diagnostic messages unless you pass `--include-run-output`.
 - Policy analysis works only from values Terraform didn't mark sensitive, so a policy inside a
   sensitive attribute is never parsed into links, findings or reports.
 

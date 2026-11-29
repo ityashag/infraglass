@@ -279,7 +279,7 @@ func TestProvisionerOutputIsKeptApartAndRedactedForSharing(t *testing.T) {
 		`{"type":"version","ui":"1.3"}`,
 		`{"type":"apply_start","hook":{"resource":{"addr":"a.b"},"action":"create"}}`,
 		`{"@message":"a.b (local-exec): SYNTHETIC-OUTPUT-1 db_password=hunter2","type":"provision_progress","hook":{"resource":{"addr":"a.b"},"provisioner":"local-exec","output":"SYNTHETIC-OUTPUT-1 db_password=hunter2"}}`,
-		`{"type":"diagnostic","@level":"error","diagnostic":{"severity":"error","summary":"local-exec provisioner error","detail":"SYNTHETIC-DETAIL-2","address":"a.b"}}`,
+		`{"@level":"error","@message":"Error: SYNTHETIC-SUMMARY-3 in a.b","type":"diagnostic","diagnostic":{"severity":"error","summary":"SYNTHETIC-SUMMARY-3 in a.b","detail":"SYNTHETIC-DETAIL-2","address":"a.b"}}`,
 	} {
 		run.Apply([]byte(l))
 	}
@@ -292,15 +292,31 @@ func TestProvisionerOutputIsKeptApartAndRedactedForSharing(t *testing.T) {
 	}
 	shared := run.Redacted()
 	data, _ := json.Marshal(shared)
-	for _, leak := range []string{"SYNTHETIC-OUTPUT-1", "SYNTHETIC-DETAIL-2", "hunter2"} {
+	for _, leak := range []string{"SYNTHETIC-OUTPUT-1", "SYNTHETIC-DETAIL-2", "SYNTHETIC-SUMMARY-3", "hunter2"} {
 		if strings.Contains(string(data), leak) {
 			t.Errorf("redacted run still contains %q", leak)
 		}
 	}
-	if !shared.OutputOmitted || shared.Diagnostics[0].Summary == "" || shared.Status != StatusFailed {
-		t.Errorf("redaction removed too much: %+v", shared)
+	d := shared.Diagnostics[0]
+	if !shared.OutputOmitted || shared.Status != StatusFailed || d.Severity != "error" || d.Address != "a.b" || d.Summary != OmittedText {
+		t.Errorf("redaction removed too much, or too little: %+v", shared)
+	}
+	if st := shared.Resources["a.b"]; st.Phase != PhaseErrored || len(st.Errors) != 1 || st.Errors[0] != OmittedText {
+		t.Errorf("the shared resource should still say it failed, without the text: %+v", st)
+	}
+	if !strings.Contains(string(mustJSON(t, run)), "SYNTHETIC-SUMMARY-3") {
+		t.Errorf("the local run lost its diagnostic summary")
 	}
 	if run.Resources["a.b"].Output == nil {
 		t.Errorf("Redacted changed the original run")
 	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
