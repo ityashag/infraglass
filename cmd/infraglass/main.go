@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -92,8 +93,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 }
 
+// moduleVersion is the version `go install module@vX.Y.Z` records in the binary, used when the
+// release build's -ldflags didn't set one.
+func moduleVersion() string {
+	if version != "dev" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && strings.HasPrefix(info.Main.Version, "v") {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return version
+}
+
 func versionString() string {
-	v := "infraglass " + version
+	v := "infraglass " + moduleVersion()
 	if commit != "" {
 		v += " (" + commit + ")"
 	}
@@ -223,7 +236,7 @@ func startServer(src source.Source, followPath string, f serveFlags, stderr io.W
 
 	srv, err := server.New(server.Config{
 		Source: src, Watcher: watcher, Options: opts, Assets: web.Assets(),
-		Version: version, Hosts: f.hosts, Logger: logger,
+		Version: moduleVersion(), Hosts: f.hosts, Logger: logger,
 	})
 	if err != nil {
 		return err
@@ -255,7 +268,7 @@ func startServer(src source.Source, followPath string, f serveFlags, stderr io.W
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 	url := server.URL(ln.Addr(), srv.Token())
-	fmt.Fprintf(stderr, "\n  Infraglass %s is reading %s\n  Open %s\n", version, src.Label(), url)
+	fmt.Fprintf(stderr, "\n  Infraglass %s is reading %s\n  Open %s\n", moduleVersion(), src.Label(), url)
 	if watcher != nil && followPath != "" {
 		fmt.Fprintf(stderr, "  Watching %s for live runs:  terraform apply -json <plan> | infraglass record\n", followPath)
 	}
