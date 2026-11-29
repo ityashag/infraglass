@@ -1197,6 +1197,11 @@
     for (const doc of policies) {
       const box = el("div", { class: "policy" },
         el("div", { class: "policy-head" }, el("span", { text: doc.path }), el("span", { class: "muted", text: doc.kind })));
+      if ((doc.not_evaluated || []).length) {
+        box.append(el("div", { class: "not-evaluated" },
+          el("strong", { text: "Not evaluated" }),
+          el("ul", null, doc.not_evaluated.map((n) => el("li", { text: n })))));
+      }
       doc.statements.forEach((st, i) => {
         const rows = [];
         const add = (label, v) => {
@@ -1240,6 +1245,12 @@
     if ((st.messages || []).length) {
       out.push(el("div", { class: "section-title", text: "Messages" }));
       out.push(el("div", { class: "log-lines" }, st.messages.map((m) => el("div", { text: m }))));
+    }
+    if ((st.output || []).length) {
+      out.push(el("div", { class: "section-title", text: "Provisioner output" }));
+      out.push(el("div", { class: "log-lines" }, st.output.map((m) => el("div", { text: m }))));
+    } else if (state.run && state.run.output_omitted) {
+      out.push(el("p", { class: "muted small", text: "Provisioner output and diagnostic details were left out of this report. Export with --include-run-output to keep them." }));
     }
     return out;
   }

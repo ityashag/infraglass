@@ -19,6 +19,10 @@ Include runs to show how an apply went:
 infraglass export --dir . --run .infraglass/runs -o apply.html
 ```
 
+Provisioner output and diagnostic details can contain anything a script printed, so a report
+leaves them out by default and says so. Add `--include-run-output` to keep them. Every kept line
+still goes through the secret scrubber, but treat such a report as sensitive.
+
 ## A Markdown summary
 
 ```bash

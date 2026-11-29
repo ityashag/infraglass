@@ -24,9 +24,13 @@ running it can't change anything and can't leak more than the person running it 
   `terraform apply -json` writes. It never runs `plan`, `apply`, `import` or `state` commands,
   never takes a state lock and never writes state.
 - The HTTP API accepts only `GET` and `HEAD`.
-- It makes no calls to any cloud API and needs no cloud credentials. `--dir` runs
-  `terraform show`, which reads state through your own backend configuration, exactly as if you
-  ran it yourself.
+- Infraglass itself makes no calls to any cloud or provider API. With `--state`, `--plan` or
+  `demo` it needs no credentials at all.
+- `--dir` (the default for `serve` and `export`) runs `terraform show`, and Terraform reads the
+  state through your backend configuration exactly as if you ran it yourself. A remote backend
+  (S3, Azure Storage, GCS, HCP Terraform and others) therefore needs whatever credentials it
+  normally needs, and Terraform makes its usual read requests to it. Infraglass never sees or
+  stores those credentials. To avoid backend access, pass saved JSON with `--state` or `--plan`.
 
 **Only you can open the page.**
 
@@ -51,7 +55,14 @@ running it can't change anything and can't leak more than the person running it 
   credential-shaped names (`password`, `secret`, `token`, `private_key` and similar) are hidden
   even when a provider forgot to mark them.
 - AWS account IDs are masked (`••••••••9012`) unless you pass `--show-account-ids`.
-- Recorded streams are written with mode `0600` in a `0700` directory.
+- Recorded streams and exported reports are owner-only (`0600`), including when they replace an
+  existing file: reports are written to a new file and renamed into place, and `record` tightens
+  an existing file before appending.
+- Every line kept from a run goes through a secret scrubber (access keys, tokens, JWTs, private
+  keys, credentials in URLs, `password=`-style pairs). It is best effort, so shared reports also
+  leave out provisioner output and diagnostic details unless you pass `--include-run-output`.
+- Policy analysis works only from values Terraform didn't mark sensitive, so a policy inside a
+  sensitive attribute is never parsed into links, findings or reports.
 
 ### Remote use
 

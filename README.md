@@ -25,9 +25,10 @@ how they depend on each other, and **who can access what**, worked out from the 
 policies in your state. Pipe an apply into it and you watch the change happen, resource by
 resource, like a build pipeline.
 
-It is a single binary. It's read-only, runs on your machine, and needs no cloud credentials and
-no account. Because it only reads Terraform's documented JSON output, it works with any
-Terraform 1.x project and any provider.
+It is a single binary. It's read-only, runs on your machine, makes no cloud API calls of its own
+and needs no account. Because it only reads Terraform's documented JSON output, it works with any
+Terraform 1.x project and any provider. (With a remote state backend, `terraform show` needs
+that backend's usual credentials; saved JSON needs none.)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
@@ -126,7 +127,9 @@ and console links currently understand AWS-style policies and ARNs.
 Infraglass is read-only and local by design. It listens on `127.0.0.1` only, behind a random
 session token. It rejects unknown `Host` headers, answers only `GET`, and serves a strict
 Content-Security-Policy. Values Terraform marks sensitive are hidden, and so are
-credential-shaped attributes and AWS account IDs. It makes no cloud API calls at all.
+credential-shaped attributes and AWS account IDs. Infraglass makes no cloud API calls of its own;
+`terraform show` reads a remote backend as it normally does. Shared reports leave out
+provisioner output unless you ask for it.
 [SECURITY.md](SECURITY.md) has the full model and how to report a vulnerability.
 
 ## Command reference
