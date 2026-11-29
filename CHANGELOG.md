@@ -4,6 +4,13 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-29
+
+### Fixed
+
+- `infraglass version` reports the real version for binaries built with `go install`
+  instead of `dev`.
+
 ## [0.1.0] - 2026-11-29
 
 ### Added
@@ -21,5 +28,6 @@ All notable changes are listed here. The project follows [semantic versioning](h
 - Security: loopback-only by default, session token, Host checks, strict CSP, read-only API,
   sensitive-value and account-ID masking.
 
-[Unreleased]: https://github.com/ityashag/infraglass/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ityashag/infraglass/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/ityashag/infraglass/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ityashag/infraglass/releases/tag/v0.1.0
