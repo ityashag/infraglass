@@ -4,6 +4,24 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Security
+
+- Policies inside attributes Terraform marks sensitive are no longer parsed, so their contents
+  can't reach links, findings, snapshots or exported reports.
+- Exported reports leave out provisioner output and diagnostic details unless
+  `--include-run-output` is passed, and every kept run line goes through a secret scrubber.
+- Exported reports and recorded runs are owner-only (`0600`) even when they replace an existing
+  file.
+- The docs-site generator only replaces a directory it created, never the working directory,
+  a parent of it, or the docs.
+- Releases and container images publish only after the tagged commit's required checks pass.
+
+### Changed
+
+- Each parsed policy lists what wasn't evaluated (NotPrincipal, NotResource, NotAction,
+  conditions, Deny), and the docs say plainly that a remote state backend needs its own
+  credentials.
+
 ### Added
 
 - Plan review: a before-and-after view of every attribute an update or replace changes, marking

@@ -35,6 +35,7 @@ Writes a static copy of the viewer or a summary.
 |---|---|---|
 | `--dir`, `--plan-file`, `--state`, `--plan`, `--terraform`, `--show-account-ids` | | as for `serve` |
 | `--run PATH` | | a recorded stream or runs directory to include (repeatable) |
+| `--include-run-output` | | keep provisioner output and diagnostic details from `--run` (left out by default) |
 | `--format` | `html` | `html` for a self-contained page, `markdown` for a summary |
 | `-o FILE` | `infraglass-report.html` for HTML, standard output for Markdown | output file, `-` for standard output |
 

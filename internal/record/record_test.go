@@ -76,3 +76,24 @@ func TestNewPathSortsByTime(t *testing.T) {
 		t.Errorf("paths %q and %q", a, b)
 	}
 }
+
+func TestCopyTightensAnExistingFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permissions")
+	}
+	path := filepath.Join(t.TempDir(), "run.jsonl")
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if _, err := Copy(bytes.NewReader(fixture(t, "apply_create.jsonl")), path, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(path)
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("existing file mode = %v, want 0600", info.Mode().Perm())
+	}
+}

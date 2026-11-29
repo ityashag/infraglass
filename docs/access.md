@@ -42,6 +42,13 @@ so it isn't flagged there. Findings appear in the sidebar, on the resource as a 
 badge, and in its *Access* tab. *Show only risky resources* in the sidebar narrows the graph to
 them.
 
+## What isn't evaluated
+
+Each policy in the *Access* tab lists what Infraglass did not evaluate: `NotPrincipal`,
+`NotResource` and `NotAction` statements, conditions, and `Deny` statements (shown, but not
+subtracted from other links). Policies inside values Terraform marks sensitive aren't parsed at
+all.
+
 ## Limits
 
 Infraglass reads what is in the state. It doesn't expand AWS-managed policies attached by ARN, and

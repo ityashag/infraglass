@@ -176,3 +176,20 @@ func equalInts(a, b []int) bool {
 	}
 	return true
 }
+
+func TestParseListsWhatIsNotEvaluated(t *testing.T) {
+	doc, _ := Parse(`{"Statement":[
+		{"Effect":"Allow","NotPrincipal":{"AWS":"arn:aws:iam::123456789012:role/a"},"Action":"s3:GetObject","Resource":"*"},
+		{"Effect":"Allow","Action":"s3:*","NotResource":"arn:aws:s3:::b","Condition":{"Bool":{"aws:SecureTransport":"true"}}},
+		{"Effect":"Deny","Action":"*","Resource":"*"},
+		{"Effect":"Allow","Action":"s3:GetObject","Resource":"arn:aws:s3:::b/*"}]}`)
+	got := strings.Join(doc.NotEvaluated, "\n")
+	for _, want := range []string{"statement 1: NotPrincipal", "statement 2: NotResource", "statement 2: conditions", "statement 3: Deny"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("NotEvaluated lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "statement 4") {
+		t.Errorf("a plain statement was listed: %s", got)
+	}
+}

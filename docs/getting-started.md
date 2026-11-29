@@ -2,7 +2,8 @@
 
 Infraglass reads what Terraform already writes, `terraform show -json` and the `-json` stream of
 an apply, and shows it as one picture in your browser. It's a single binary. It changes nothing
-and needs no cloud credentials.
+and makes no cloud API calls of its own. (When your state is in a remote backend, `terraform show`
+needs that backend's usual credentials; saved JSON from `terraform show -json` needs none.)
 
 ## Install
 

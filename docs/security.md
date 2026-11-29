@@ -9,7 +9,9 @@ to report a vulnerability privately, are in
 - It reads `terraform show -json` and recorded streams. It never runs `plan`, `apply`, `import`
   or `state` commands, never takes a lock and never writes state.
 - The HTTP API answers only `GET` and `HEAD`.
-- It makes no cloud API calls and needs no credentials. There is no telemetry.
+- It makes no cloud API calls of its own and there is no telemetry. With `--dir`, `terraform show`
+  reads your state through your backend, so a remote backend needs its usual credentials;
+  Infraglass never sees them. Saved JSON (`--state`, `--plan`) needs none.
 
 ## Only you can open it
 
@@ -31,7 +33,10 @@ to report a vulnerability privately, are in
   names (`password`, `secret`, `token`, `private_key` and similar) are hidden even when a provider
   forgot to mark them.
 - AWS account IDs are masked (`••••••••9012`) unless you pass `--show-account-ids`.
-- Recorded runs and exported reports are written with mode `0600`.
+- Recorded runs and exported reports are owner-only (`0600`), even when they replace a file.
+- Run text goes through a secret scrubber, and shared reports leave out provisioner output and
+  diagnostic details unless you pass `--include-run-output`.
+- Policies inside values Terraform marks sensitive are never parsed.
 
 ## How the code is checked
 

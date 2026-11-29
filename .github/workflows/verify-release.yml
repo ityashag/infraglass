@@ -1,0 +1,66 @@
+name: Verify release
+
+# Called by the release and container workflows before they publish anything. A tag can only
+# publish a commit whose required checks all passed, and the tests run once more on the tag.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  checks-passed:
+    name: Required checks passed
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+    timeout-minutes: 30
+    steps:
+      - name: Wait for the commit's required checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          required=("Test (ubuntu-latest)" "Test (macos-latest)" "Test (windows-latest)" "Lint" "Release config"
+                    "Terraform 1.5.7" "Terraform 1.9.8" "Terraform latest" "Docker image"
+                    "Known vulnerabilities" "CodeQL (go)" "CodeQL (javascript-typescript)" "CodeQL (actions)")
+          for _ in $(seq 1 80); do
+            runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" --paginate \
+                   --jq '.check_runs[] | [.name, .status, (.conclusion // "")] | @tsv')
+            pending=0 failed=0
+            for name in "${required[@]}"; do
+              line=$(printf '%s\n' "$runs" | awk -F'\t' -v n="$name" '$1 == n && $3 == "success" {print; exit} $1 == n {last = $0} END {if (last != "") print last}' | head -1)
+              status=$(printf '%s' "$line" | cut -f2)
+              conclusion=$(printf '%s' "$line" | cut -f3)
+              if [ -z "$line" ] || [ "$status" != completed ]; then
+                pending=1
+              elif [ "$conclusion" != success ]; then
+                echo "::error::$name concluded $conclusion on $SHA"
+                failed=1
+              fi
+            done
+            [ "$failed" = 1 ] && exit 1
+            if [ "$pending" = 0 ]; then
+              echo "All ${#required[@]} required checks passed on $SHA."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::The required checks on $SHA did not all finish in time."
+          exit 1
+
+  tests:
+    name: Tests on the tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...

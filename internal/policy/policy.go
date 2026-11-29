@@ -20,6 +20,9 @@ type Document struct {
 	Kind       string      `json:"kind"` // "trust" for assume-role policies, "resource" when statements name principals, else "identity"
 	Version    string      `json:"version,omitempty"`
 	Statements []Statement `json:"statements"`
+	// NotEvaluated lists the parts of this document Infraglass did not evaluate, so a partial
+	// picture is never mistaken for effective permissions.
+	NotEvaluated []string `json:"not_evaluated,omitempty"`
 }
 
 // Statement is a normalised policy statement: every list field is a list, even when the
@@ -124,7 +127,32 @@ func Parse(s string) (Document, bool) {
 	if len(doc.Statements) == 0 {
 		return Document{}, false
 	}
+	doc.NotEvaluated = notEvaluated(doc.Statements)
 	return doc, true
+}
+
+// notEvaluated names the statement features the access graph doesn't model.
+func notEvaluated(stmts []Statement) []string {
+	var out []string
+	for i, st := range stmts {
+		n := i + 1
+		if len(st.NotPrincipal) > 0 {
+			out = append(out, fmt.Sprintf("statement %d: NotPrincipal (everyone except the listed principals) is not drawn as access links", n))
+		}
+		if len(st.NotResources) > 0 {
+			out = append(out, fmt.Sprintf("statement %d: NotResource (every resource except those listed) is not drawn as access links", n))
+		}
+		if len(st.NotActions) > 0 {
+			out = append(out, fmt.Sprintf("statement %d: NotAction is flagged but not expanded into actions", n))
+		}
+		if st.Condition != nil {
+			out = append(out, fmt.Sprintf("statement %d: conditions are shown but not evaluated; links ignore them", n))
+		}
+		if strings.EqualFold(st.Effect, "Deny") {
+			out = append(out, fmt.Sprintf("statement %d: Deny is shown but not subtracted from other statements' links", n))
+		}
+	}
+	return out
 }
 
 // Analyze returns the findings for one document.

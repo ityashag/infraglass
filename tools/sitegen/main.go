@@ -83,9 +83,13 @@ type site struct {
 	docs *os.Root
 }
 
+// markerFile is written into every output directory. sitegen only ever deletes a directory
+// that has it, so a mistyped -out can't remove anything sitegen didn't create.
+const markerFile = ".infraglass-site"
+
 func build(out, docsDir, version string, now time.Time) error {
-	if out == "" || out == "/" || out == "." {
-		return errors.New("refusing to replace " + out)
+	if err := checkOutput(out, docsDir); err != nil {
+		return err
 	}
 	if err := os.RemoveAll(out); err != nil {
 		return err
@@ -104,6 +108,52 @@ func build(out, docsDir, version string, now time.Time) error {
 	}
 	defer func() { _ = docsRoot.Close() }()
 	return site{out: outRoot, docs: docsRoot}.build(version, now)
+}
+
+// checkOutput refuses an output directory that sitegen must not replace: the working directory
+// or any directory above it, the docs folder or anything above it, and any existing directory
+// that sitegen didn't create.
+func checkOutput(out, docsDir string) error {
+	if strings.TrimSpace(out) == "" {
+		return errors.New("-out is empty")
+	}
+	abs, err := filepath.Abs(out)
+	if err != nil {
+		return err
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	docs, err := filepath.Abs(docsDir)
+	if err != nil {
+		return err
+	}
+	for _, protected := range []string{cwd, docs} {
+		if within(protected, abs) {
+			return fmt.Errorf("refusing to replace %s: it contains %s", abs, protected)
+		}
+	}
+	info, err := os.Lstat(abs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("refusing to replace %s: it isn't a directory", abs)
+	}
+	if _, err := os.Lstat(filepath.Join(abs, markerFile)); err != nil {
+		return fmt.Errorf("refusing to replace %s: sitegen didn't create it (no %s); remove it yourself or pick another -out", abs, markerFile)
+	}
+	return nil
+}
+
+// within reports whether path is dir or inside it.
+func within(path, dir string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
 }
 
 func (s site) build(version string, now time.Time) error {
@@ -226,6 +276,9 @@ func (s site) copyStatic() error {
 		}
 	}
 	// No Jekyll processing on Pages: serve the files as they are.
+	if err := s.writeFile(markerFile, []byte("Built by tools/sitegen. sitegen replaces this directory on every build.\n")); err != nil {
+		return err
+	}
 	return s.writeFile(".nojekyll", nil)
 }
 

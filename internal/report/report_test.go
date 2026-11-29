@@ -169,3 +169,27 @@ func TestCellAndCodeEscape(t *testing.T) {
 		t.Errorf("code = %q", got)
 	}
 }
+
+func TestExportedReportCarriesNoSensitiveValues(t *testing.T) {
+	const secret = "SYNTHETIC-SECRET-91c2"
+	state := `{"format_version":"1.0","values":{"root_module":{"resources":[{"address":"aws_iam_policy.p","mode":"managed","type":"aws_iam_policy","name":"p",
+	 "values":{"policy":"{\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"*\",\"Resource\":\"` + secret + `\"}]}","password":"` + secret + `","name":"p"},
+	 "sensitive_values":{"policy":true}}]}}}`
+	snap, err := inventory.Load([]byte(state), inventory.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := live.NewRun("r", inventory.MaskAccountID)
+	run.Apply([]byte(`{"type":"version","ui":"1.3"}`))
+	run.Apply([]byte(`{"@message":"x (local-exec): ` + secret + `","type":"provision_progress","hook":{"resource":{"addr":"aws_iam_policy.p"},"provisioner":"local-exec","output":"` + secret + `"}}`))
+	page, err := Standalone(web.Assets(), Payload{Info: Info{Static: ModeReport}, Snapshot: snap, Runs: []*live.Run{run.Redacted()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(page), secret) {
+		t.Fatal("a sensitive value, credential-named attribute or provisioner output reached the exported report")
+	}
+	if md := Markdown(Payload{Snapshot: snap, Runs: []*live.Run{run.Redacted()}}); strings.Contains(md, secret) {
+		t.Fatal("a secret reached the Markdown summary")
+	}
+}

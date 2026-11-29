@@ -7,8 +7,16 @@ on:
 permissions: {}
 
 jobs:
+  verify:
+    name: Verify
+    permissions:
+      contents: read
+      checks: read
+    uses: ./.github/workflows/verify-release.yml
+
   release:
     name: Build and publish
+    needs: verify
     runs-on: ubuntu-latest
     permissions:
       contents: write      # create the GitHub release

@@ -162,3 +162,62 @@ func TestHealthcheck(t *testing.T) {
 		t.Error("a stopped server reported healthy")
 	}
 }
+
+const secretStream = `{"type":"version","ui":"1.3","terraform":"1.17.2"}
+{"type":"apply_start","hook":{"resource":{"addr":"terraform_data.network"},"action":"create"}}
+{"@message":"terraform_data.network (local-exec): SYNTHETIC-PROVISIONER-OUTPUT api_key=AKIAIOSFODNN7EXAMPLE","type":"provision_progress","hook":{"resource":{"addr":"terraform_data.network"},"provisioner":"local-exec","output":"SYNTHETIC-PROVISIONER-OUTPUT api_key=AKIAIOSFODNN7EXAMPLE"}}
+{"type":"apply_complete","hook":{"resource":{"addr":"terraform_data.network"},"action":"create","id_key":"id","id_value":"x"}}
+{"type":"change_summary","changes":{"add":1,"operation":"apply"}}
+`
+
+func TestExportLeavesRunOutputOutUnlessAsked(t *testing.T) {
+	dir := t.TempDir()
+	stream := filepath.Join(dir, "run.jsonl")
+	if err := os.WriteFile(stream, []byte(secretStream), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	export := func(extra ...string) string {
+		out := filepath.Join(dir, "r.html")
+		var o, e bytes.Buffer
+		args := append([]string{"export", "--state", fixturePath("state.json"), "--run", stream, "-o", out}, extra...)
+		if err := run(args, nil, &o, &e); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(out)
+		return string(b)
+	}
+	if html := export(); strings.Contains(html, "SYNTHETIC-PROVISIONER-OUTPUT") || strings.Contains(html, "AKIAIOSFODNN7EXAMPLE") || !strings.Contains(html, `"output_omitted":true`) {
+		t.Errorf("default export kept provisioner output")
+	}
+	html := export("--include-run-output")
+	if !strings.Contains(html, "SYNTHETIC-PROVISIONER-OUTPUT") {
+		t.Errorf("--include-run-output dropped the output")
+	}
+	if strings.Contains(html, "AKIAIOSFODNN7EXAMPLE") {
+		t.Errorf("a key survived even with --include-run-output")
+	}
+}
+
+func TestExportTightensAnExistingReport(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permissions")
+	}
+	out := filepath.Join(t.TempDir(), "report.html")
+	if err := os.WriteFile(out, []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var o, e bytes.Buffer
+	if err := run([]string{"export", "--state", fixturePath("state.json"), "-o", out}, nil, &o, &e); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := os.Stat(out)
+	if info.Mode().Perm() != 0o600 {
+		t.Errorf("overwritten report mode = %v, want 0600", info.Mode().Perm())
+	}
+	if matches, _ := filepath.Glob(filepath.Join(filepath.Dir(out), ".report.html.*")); len(matches) != 0 {
+		t.Errorf("temporary files left behind: %v", matches)
+	}
+}

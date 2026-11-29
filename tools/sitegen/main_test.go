@@ -121,10 +121,40 @@ func TestDemoDataLoads(t *testing.T) {
 }
 
 func TestBuildRefusesDangerousOutput(t *testing.T) {
-	for _, out := range []string{"", ".", "/"} {
-		if err := build(out, "docs", "", time.Now()); err == nil {
+	docs := filepath.Join("..", "..", "docs")
+	for _, out := range []string{"", ".", "/", "..", "../..", docs, filepath.Join(docs, "..")} {
+		if err := build(out, docs, "", time.Now()); err == nil {
 			t.Errorf("build(%q) was allowed", out)
 		}
+	}
+	// An existing directory sitegen didn't create is left alone.
+	foreign := filepath.Join(t.TempDir(), "keep")
+	if err := os.MkdirAll(foreign, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	precious := filepath.Join(foreign, "precious.txt")
+	if err := os.WriteFile(precious, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(foreign, docs, "", time.Now()); err == nil {
+		t.Error("build replaced a directory it didn't create")
+	}
+	if _, err := os.Stat(precious); err != nil {
+		t.Errorf("a file in a foreign directory was deleted: %v", err)
+	}
+}
+
+func TestBuildReplacesItsOwnOutput(t *testing.T) {
+	out := buildSite(t)
+	stale := filepath.Join(out, "stale.html")
+	if err := os.WriteFile(stale, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := build(out, filepath.Join("..", "..", "docs"), "test", time.Now()); err != nil {
+		t.Fatalf("rebuilding its own output: %v", err)
+	}
+	if _, err := os.Stat(stale); err == nil {
+		t.Error("a rebuild kept a stale file")
 	}
 }
 

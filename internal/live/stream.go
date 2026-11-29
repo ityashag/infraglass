@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ityashag/infraglass/internal/redact"
 )
 
 // SupportedUIMajor is the stream format major version this package understands.
@@ -109,17 +111,20 @@ type Diagnostic struct {
 
 // ResourceStatus is one resource's progress in a run.
 type ResourceStatus struct {
-	Address   string     `json:"address"`
-	Action    string     `json:"action,omitempty"`
-	Reason    string     `json:"reason,omitempty"`
-	Phase     string     `json:"phase"`
-	Started   *time.Time `json:"started,omitempty"`
-	Ended     *time.Time `json:"ended,omitempty"`
-	Elapsed   float64    `json:"elapsed_seconds,omitempty"`
-	IDKey     string     `json:"id_key,omitempty"`
-	IDValue   string     `json:"id_value,omitempty"`
-	Messages  []string   `json:"messages,omitempty"`
-	Errors    []string   `json:"errors,omitempty"`
+	Address  string     `json:"address"`
+	Action   string     `json:"action,omitempty"`
+	Reason   string     `json:"reason,omitempty"`
+	Phase    string     `json:"phase"`
+	Started  *time.Time `json:"started,omitempty"`
+	Ended    *time.Time `json:"ended,omitempty"`
+	Elapsed  float64    `json:"elapsed_seconds,omitempty"`
+	IDKey    string     `json:"id_key,omitempty"`
+	IDValue  string     `json:"id_value,omitempty"`
+	Messages []string   `json:"messages,omitempty"`
+	// Output is what provisioners printed. It can contain anything a script echoes, so shared
+	// copies (Redacted) leave it out.
+	Output    []string `json:"output,omitempty"`
+	Errors    []string `json:"errors,omitempty"`
 	destroyed bool
 }
 
@@ -127,6 +132,7 @@ type ResourceStatus struct {
 type LogLine struct {
 	Time    string `json:"time,omitempty"`
 	Level   string `json:"level"`
+	Type    string `json:"type,omitempty"`
 	Text    string `json:"text"`
 	Address string `json:"address,omitempty"`
 }
@@ -148,15 +154,22 @@ type Run struct {
 	Log              []LogLine                  `json:"log"`
 	Messages         int                        `json:"messages"`
 	Skipped          int                        `json:"skipped_lines,omitempty"`
-	mask             func(string) string
+	// OutputOmitted is set on shared copies that leave out provisioner output and diagnostic
+	// details (see Redacted).
+	OutputOmitted bool `json:"output_omitted,omitempty"`
+	mask          func(string) string
 }
 
 // NewRun starts an empty run. mask is applied to every text the run keeps (nil keeps text as is).
+//
+// Every text is also passed through redact.Text, so secret-shaped values in Terraform's output
+// (keys, tokens, passwords) are replaced before the run keeps them.
 func NewRun(id string, mask func(string) string) *Run {
-	if mask == nil {
-		mask = func(s string) string { return s }
+	scrub := redact.Text
+	if mask != nil {
+		scrub = func(s string) string { return mask(redact.Text(s)) }
 	}
-	return &Run{ID: id, Status: StatusRunning, Resources: map[string]*ResourceStatus{}, mask: mask}
+	return &Run{ID: id, Status: StatusRunning, Resources: map[string]*ResourceStatus{}, mask: scrub}
 }
 
 // IsVersionLine reports whether line is the first message of a new stream.
@@ -210,7 +223,11 @@ func (r *Run) Apply(line []byte) {
 	addr := m.address()
 	if addr != "" && text != "" {
 		if st, ok := r.Resources[addr]; ok {
-			st.addMessage(text)
+			if m.Type == "provision_progress" {
+				st.Output = appendBounded(st.Output, text)
+			} else {
+				st.addMessage(text)
+			}
 		}
 	}
 	r.log(m, text, addr)
@@ -263,10 +280,6 @@ func (r *Run) applyHook(typ string, h *hook, ts *time.Time) {
 		st.Phase = PhaseErrored
 		st.Elapsed = h.Elapsed
 		st.Ended = ts
-	case "provision_progress":
-		if h.Output != "" {
-			st.addMessage(r.mask(truncate(h.Provisioner + ": " + h.Output)))
-		}
 	case "provision_errored":
 		st.Phase = PhaseErrored
 	}
@@ -351,10 +364,39 @@ func (r *Run) log(m message, text, addr string) {
 	if text == "" {
 		return
 	}
-	r.Log = append(r.Log, LogLine{Time: m.Timestamp, Level: m.Level, Text: text, Address: addr})
+	r.Log = append(r.Log, LogLine{Time: m.Timestamp, Level: m.Level, Type: m.Type, Text: text, Address: addr})
 	if len(r.Log) > maxLogLines {
 		r.Log = append(r.Log[:0:0], r.Log[len(r.Log)-maxLogLines:]...)
 	}
+}
+
+func appendBounded(list []string, text string) []string {
+	list = append(list, text)
+	if len(list) > maxResourceMessages {
+		list = append(list[:0:0], list[len(list)-maxResourceMessages:]...)
+	}
+	return list
+}
+
+// Redacted returns a copy that is safer to share: provisioner output and diagnostic details
+// (which can quote values) are left out, and OutputOmitted says so.
+func (r *Run) Redacted() *Run {
+	c := r.Clone()
+	c.OutputOmitted = true
+	kept := c.Log[:0]
+	for _, l := range c.Log {
+		if l.Type != "provision_progress" {
+			kept = append(kept, l)
+		}
+	}
+	c.Log = kept
+	for _, st := range c.Resources {
+		st.Output = nil
+	}
+	for i := range c.Diagnostics {
+		c.Diagnostics[i].Detail = ""
+	}
+	return c
 }
 
 func (s *ResourceStatus) addMessage(text string) {
