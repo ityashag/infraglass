@@ -15,6 +15,7 @@ All notable changes are listed here. The project follows [semantic versioning](h
   health check and signed build provenance.
 - `INFRAGLASS_*` environment variables for the `serve` and `demo` flags, and
   `infraglass healthcheck`.
+- A logo, used for the app icon, the website, the README and link previews.
 
 ## [0.1.1] - 2026-11-29
 
