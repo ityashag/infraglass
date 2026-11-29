@@ -2,6 +2,8 @@ package demo
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,17 +46,67 @@ func TestSampleLoadsWithFindingsAndGrants(t *testing.T) {
 	}
 }
 
-func TestReplayCompletesEveryResource(t *testing.T) {
-	w := live.NewWatcher("", time.Millisecond, nil)
-	snap, _ := Source{}.Load(context.Background(), inventory.Options{ShowAccountIDs: true})
-	if err := replayOnce(context.Background(), w, plan(snap), 200); err != nil {
+func TestScriptIsDeterministicAndOrdered(t *testing.T) {
+	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	a, err := Script(start)
+	if err != nil {
 		t.Fatal(err)
 	}
-	run := w.Latest()
-	if run == nil || run.Status != live.StatusSucceeded {
-		t.Fatalf("run = %+v", run)
+	b, _ := Script(start)
+	if len(a) != len(b) || len(a) < 40 {
+		t.Fatalf("script has %d and %d events", len(a), len(b))
 	}
-	if got := run.Progress()[live.PhaseComplete]; got != 18 {
-		t.Errorf("complete = %d, want 18", got)
+	for i := range a {
+		if a[i].At != b[i].At || string(a[i].Line) != string(b[i].Line) {
+			t.Fatalf("event %d differs between runs", i)
+		}
+		if i > 0 && a[i].At < a[i-1].At {
+			t.Fatalf("event %d is out of order", i)
+		}
 	}
+}
+
+func TestFramesEndWithEveryResourceComplete(t *testing.T) {
+	frames, err := Frames(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(frames) < 10 {
+		t.Fatalf("%d frames", len(frames))
+	}
+	last := frames[len(frames)-1].Run
+	if last.Status != live.StatusSucceeded || last.Progress()[live.PhaseComplete] != 18 || len(last.Log) > 30 {
+		t.Errorf("last frame: status %s, progress %v, %d log lines", last.Status, last.Progress(), len(last.Log))
+	}
+	data, _ := json.Marshal(frames)
+	if strings.Contains(string(data), "123456789012") {
+		t.Errorf("frames leak the (example) account ID unmasked")
+	}
+	// A frame in the middle shows work in progress.
+	mid := frames[len(frames)/2].Run.Progress()
+	if mid[live.PhaseApplying] == 0 && mid[live.PhasePending] == 0 {
+		t.Errorf("middle frame shows nothing in progress: %v", mid)
+	}
+}
+
+func TestReplayFeedsTheWatcher(t *testing.T) {
+	w := live.NewWatcher("", time.Millisecond, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	w.OnChange(func() {
+		if run := w.Latest(); run != nil && run.Status == live.StatusSucceeded {
+			select {
+			case <-done:
+			default:
+				close(done)
+			}
+		}
+	})
+	go func() { _ = Replay(ctx, w, 400) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the replay didn't finish a run")
+	}
+	cancel()
 }

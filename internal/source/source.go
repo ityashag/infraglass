@@ -81,7 +81,7 @@ func (d Dir) Label() string {
 func (d Dir) Reloadable() bool { return true }
 
 // ErrNoBinary means neither terraform nor tofu is on PATH.
-var ErrNoBinary = errors.New("terraform was not found on PATH; install it or pass --terraform")
+var ErrNoBinary = errors.New("terraform was not found on PATH: install it, pass --terraform, or read saved JSON with --state or --plan (the output of `terraform show -json`)")
 
 // FindBinary returns the binary to run: the given one, else terraform, else tofu.
 func FindBinary(given string) (string, error) {

@@ -108,7 +108,79 @@
     }
   }
 
+  // ---------- static mode ----------
+  // A static copy (an exported report, or the hosted demo) carries its data in the page or in a
+  // JSON file next to it, and answers the same calls the server would.
+
+  const STATIC = (() => {
+    const inline = document.getElementById("infraglass-data");
+    const meta = document.querySelector('meta[name="infraglass-data"]');
+    if (!inline && !meta) return null;
+    return {
+      payload: null,
+      frame: -1,
+      async load() {
+        if (this.payload) return this.payload;
+        if (inline) this.payload = JSON.parse(inline.textContent);
+        else {
+          const res = await fetch(meta.content, { cache: "no-store" });
+          if (!res.ok) throw new Error(`Couldn't load the demo data (${res.status}).`);
+          this.payload = await res.json();
+        }
+        const p = this.payload;
+        p.runs = p.runs || [];
+        p.frames = p.frames || [];
+        p.info.live = p.runs.length > 0 || p.frames.length > 0;
+        return p;
+      },
+      runs() {
+        const p = this.payload;
+        if (p.frames.length) return this.frame >= 0 ? [p.frames[this.frame].run] : [];
+        return p.runs;
+      },
+    };
+  })();
+
+  function runSummaryOf(run) {
+    return { id: run.id, file: run.file, status: run.status, operation: run.operation, started: run.started, updated: run.updated, summary: run.summary };
+  }
+
+  async function staticApi(path) {
+    const p = await STATIC.load();
+    if (path === "/api/info") return p.info;
+    if (path.startsWith("/api/snapshot")) return p.snapshot;
+    if (path === "/api/runs") return { runs: STATIC.runs().map(runSummaryOf) };
+    if (path.startsWith("/api/runs/")) {
+      const id = decodeURIComponent(path.slice("/api/runs/".length));
+      const runs = STATIC.runs();
+      const run = id === "latest" ? runs[runs.length - 1] : runs.find((r) => r.id === id);
+      if (!run) throw new Error("No such run.");
+      return run;
+    }
+    throw new Error(`Not available in a static copy: ${path}`);
+  }
+
+  // Plays the demo's recorded frames on a loop, at real speed.
+  function playFrames() {
+    const frames = STATIC.payload.frames;
+    if (!frames.length) return;
+    const step = () => {
+      STATIC.frame++;
+      if (STATIC.frame >= frames.length) {
+        STATIC.frame = -1;
+        refreshRuns();
+        setTimeout(step, 6000);
+        return;
+      }
+      refreshRuns();
+      const next = frames[STATIC.frame + 1];
+      setTimeout(step, next ? Math.max(120, next.at - frames[STATIC.frame].at) : 9000);
+    };
+    setTimeout(step, 900);
+  }
+
   async function api(path) {
+    if (STATIC) return staticApi(path);
     const res = await fetch(path, { credentials: "same-origin", cache: "no-store" });
     if (res.status === 401) throw new Error("The session has ended: open the link infraglass printed in your terminal.");
     const body = await res.json().catch(() => ({}));
@@ -986,9 +1058,10 @@
     if (st) rows.push(["Live", `${st.phase}${st.elapsed_seconds ? " · " + fmtDuration(st.elapsed_seconds) : ""}`]);
     if (r.ghost) rows.push(["Note", "Not in the loaded state yet. It appears in full once the run finishes."]);
     const out = [facts(rows)];
-    if (r.has_console) {
+    if (r.has_console && !STATIC) {
       out.push(el("p", null, el("a", { class: "external", href: `/console?address=${encodeURIComponent(r.address)}`, target: "_blank", rel: "noopener noreferrer", text: "Open in the AWS console ↗" })));
     }
+    if ((r.changes || []).length) out.push(...changesSection(r));
     const groups = [
       ["Depends on", (e) => e.from === r.address && edgeClass(e) !== "grants", (e) => e.to],
       ["Used by", (e) => e.to === r.address && edgeClass(e) !== "grants", (e) => e.from],
@@ -1008,6 +1081,19 @@
       })));
     }
     return out;
+  }
+
+  function changesSection(r) {
+    const forced = r.changes.filter((c) => c.forces_replacement).length;
+    const title = `Changes · ${r.changes.length}${r.changes_truncated ? ` (+${r.changes_truncated} more)` : ""}${forced ? ` · ${forced} force replacement` : ""}`;
+    const show = (v) => (v === undefined ? "" : typeof v === "string" ? v : JSON.stringify(v));
+    return [el("div", { class: "section-title", text: title }), el("div", { class: "changes" }, r.changes.map((c) =>
+      el("div", { class: `change ${c.kind}` },
+        el("div", { class: "change-path" }, el("span", { text: c.path }), c.forces_replacement ? el("span", { class: "pill replace", text: "forces replacement" }) : ""),
+        el("div", { class: "change-values" },
+          c.kind !== "add" ? el("span", { class: "before", text: show(c.before) }) : "",
+          c.kind === "update" ? el("span", { class: "arrow-sep", text: "→" }) : "",
+          c.kind !== "remove" ? el("span", { class: "after", text: show(c.after) }) : ""))))];
   }
 
   function attributes(r) {
@@ -1166,6 +1252,7 @@
     source.replaceChildren();
     if (!s) return;
     source.append(
+      state.info.static ? el("span", { class: "tag static", title: state.info.generated ? `Made ${new Date(state.info.generated).toLocaleString()}` : "", text: state.info.static }) : "",
       el("span", { class: `tag ${s.source}`, text: s.source }),
       el("span", { class: "label", text: s.label || state.info.label, title: s.label || state.info.label }),
       s.terraform_version ? el("span", { class: "tfv", text: `Terraform ${s.terraform_version}` }) : "",
@@ -1346,6 +1433,7 @@
   }
 
   function connectEvents() {
+    if (STATIC) { playFrames(); return; }
     let timer = null;
     const es = new EventSource("/api/events");
     es.addEventListener("runs", () => {
