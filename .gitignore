@@ -1,5 +1,7 @@
 # Build output
 /dist/
+/_site/
+/infraglass-report.html
 /infraglass
 /infraglass.exe
 *.test
