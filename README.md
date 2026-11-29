@@ -4,7 +4,7 @@
 
 <h1 align="center">Infraglass</h1>
 
-<p align="center"><strong>See what Terraform built, as one live picture.</strong></p>
+<p align="center"><strong>Review Terraform changes and understand your infrastructure, locally.</strong></p>
 
 <p align="center">
   <a href="https://github.com/ityashag/infraglass/actions/workflows/ci.yml"><img src="https://github.com/ityashag/infraglass/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -20,10 +20,13 @@
   <a href="https://github.com/ityashag/infraglass/releases"><strong>Download</strong></a>
 </p>
 
-Infraglass turns a Terraform state or plan into a map of your infrastructure: every resource,
-how they depend on each other, and **who can access what**, worked out from the IAM and resource
-policies in your state. Pipe an apply into it and you watch the change happen, resource by
-resource, like a build pipeline.
+Infraglass turns a Terraform state or plan into a map of your infrastructure. It shows every
+resource, how they depend on each other, and **who can access what**, worked out from the IAM and
+resource policies in your state. For a plan, it shows what to review first: data stores being
+replaced, failed checks, drift, and the **blast radius** of each change. Pipe an apply into it and
+you watch the change happen, resource by resource, with searchable logs and a plan-vs-apply
+comparison. In CI, the same review becomes JSON, a pull-request comment and gates that fail the
+build.
 
 It is a single binary. It's read-only, runs on your machine, makes no cloud API calls of its own
 and needs no account. Because it only reads Terraform's documented JSON output, it works with any
@@ -84,6 +87,22 @@ infraglass export --plan-file tfplan -o plan.html
 infraglass export --plan-file tfplan --format markdown > plan.md
 ```
 
+Gate a pipeline on what matters to you (exit status 3 when a gate fails):
+
+```bash
+infraglass check --plan-file tfplan --fail-on stateful-change,failed-check,high-finding \
+  --json report.json --markdown report.md --html report.html
+```
+
+Or use the GitHub Action, which also comments on the pull request and uploads the reports:
+
+```yaml
+- uses: ityashag/infraglass@<commit-sha>
+  with:
+    plan-file: tfplan
+    fail-on: stateful-change,failed-check
+```
+
 You can also point it at saved JSON, which suits CI artefacts:
 
 ```bash
@@ -99,12 +118,18 @@ terraform show -json tfplan > plan.json && infraglass serve --plan plan.json
 | **Who can access what** | Policy documents are found in any attribute (role trust policies, inline policies, bucket and key policies, log resource policies, `aws_iam_policy_document` output) and drawn as access links: *this role can `dynamodb:PutItem` on that table*. |
 | **Access findings** | Risky statements flagged with a severity: every action (`*`), every resource, public principals with no condition, `iam:PassRole` on `*`, `NotAction`, and whole-service wildcards. |
 | **Plans** | Every create, update, replace and delete is colour-coded, with a before-and-after view of each changed attribute and the attribute that forces each replacement. |
-| **Reports** | `infraglass export` writes the whole viewer and its data into one HTML file, with a strict CSP that allows only its own code, or a Markdown summary for pull requests and CI. |
-| **Live applies** | Each resource goes pending → applying → done or failed. There's a progress bar, a Jenkins-style timeline, the full log, and a history of past runs. |
+| **Review first** | Risks ranked by severity: stateful resources replaced or deleted, failed preconditions, postconditions and check blocks, drift, and changes to resources others depend on. Each resource shows its blast radius, and can highlight it on the graph. |
+| **Explorers** | **Network:** VPCs, subnets marked public or private with the reason, route tables, gateways, what runs where, and security groups open to the internet. **Identity:** each role's trust, attachments (and which weren't evaluated), what runs as it and what it can reach. **DynamoDB:** keys, indexes, streams and consumers, TTL, encryption, backups, and who reads and writes. |
+| **Live applies** | Each resource goes pending → applying → done or failed. The Runs view has a history, a Jenkins-style timeline, a log viewer with search and filters, and a plan-vs-apply table. |
+| **Reports and CI** | One self-contained HTML file, a Markdown summary, or the `infraglass.report/v1` JSON. `infraglass check` gates on risks, findings, drift and checks; `infraglass compare` diffs two snapshots. |
 | **Details** | Each resource's attributes (searchable, sensitive values hidden), its policies, its links, its run activity, and a link to it in the AWS console. |
-| **Views** | Graph, table and timeline. Filter by service, module or plan action, search, use the minimap, export an SVG, switch between light and dark themes. |
+| **Views** | Graph, table, explore and runs. Filter by service, module or plan action, search, use the minimap, export an SVG, switch between light and dark themes. |
 
-<img alt="The details panel for an IAM role policy, listing what it depends on and what uses it, next to the graph centred on that resource" src="docs/screenshot-access.png">
+<img alt="A DynamoDB table selected in the graph: its blast radius lists the eight resources that depend on it, directly or two steps away, and the graph highlights them" src="docs/screenshot-access.png">
+
+<img alt="The network explorer: a VPC with public and private subnets, the reason each is public or private, what is placed in each, and route tables" src="docs/screenshot-explore.png">
+
+<img alt="The Runs view: a list of recorded applies and the log viewer with search, level, event and resource filters" src="docs/screenshot-runs.png">
 
 ## Compatibility
 
@@ -129,7 +154,7 @@ session token. It rejects unknown `Host` headers, answers only `GET`, and serves
 Content-Security-Policy. Values Terraform marks sensitive are hidden, and so are
 credential-shaped attributes and AWS account IDs. Infraglass makes no cloud API calls of its own;
 `terraform show` reads a remote backend as it normally does. Shared reports leave out
-provisioner output unless you ask for it.
+provisioner output unless you ask for it, and run text goes through a secret scrubber.
 [SECURITY.md](SECURITY.md) has the full model and how to report a vulnerability.
 
 ## Command reference
@@ -152,9 +177,17 @@ infraglass record [file]    save `terraform ... -json` output while printing it
   --dir DIR             where new run files go (default .infraglass/runs)
 
 infraglass export [source flags]   write a shareable report
-  --format html|markdown   self-contained page (default) or a pull-request summary
+  --format html|markdown|json   self-contained page (default), a pull-request summary, or JSON
   --run PATH            include a recorded run or runs directory (repeatable)
-  -o FILE               output (default infraglass-report.html, or stdout for markdown)
+  --include-run-output  keep provisioner output and diagnostic details (left out by default)
+  -o FILE               output (default infraglass-report.html, or stdout otherwise)
+
+infraglass check [source flags]    review for CI; exit 3 when a gate fails
+  --fail-on GATES       high-risk, risk, stateful-change, delete, high-finding, finding,
+                        drift, failed-check, failed-run
+  --json FILE, --markdown FILE, --html FILE
+
+infraglass compare [--format text|markdown|json] BASE.json HEAD.json
 
 infraglass demo [--speed N]
 infraglass healthcheck      for container health checks
@@ -172,24 +205,29 @@ infraglass record` fails a CI step even without `set -o pipefail`.
 
 ```mermaid
 flowchart LR
-  TF[terraform show -json] --> L[inventory: resources, links, policies]
+  TF[terraform show -json] --> L[inventory: resources, links, policies, diff, drift, checks]
+  L --> X[explorers and risks: network, IAM, DynamoDB, blast radius]
   AJ[terraform apply -json] --> R[infraglass record] --> F[.infraglass/runs/*.jsonl]
-  F --> W[live: run status per resource]
-  L --> S[local server: 127.0.0.1, token, read-only API]
+  F --> W[live: runs, redacted]
+  X --> S[local server: 127.0.0.1, token, read-only API]
   W --> S
-  S --> UI[browser: graph, table, timeline]
+  S --> UI[browser: graph, table, explore, runs]
+  X --> C[check and export: HTML, Markdown, JSON, gates]
+  W --> C
 ```
+
+The [architecture and roadmap](https://ityashag.github.io/infraglass/docs/roadmap.html) page has
+the details, a comparison with other tools, and research notes on a visual editor and a team
+mode.
 
 ## Roadmap
 
-- OpenTofu in CI
-- CloudWatch Logs and metrics next to each resource (read-only, with your own credentials)
-- Drift: state against live infrastructure
-- Several workspaces in one view
-- Policies for Google Cloud and Azure
-- A team server mode with sign-in, and a Backstage plugin
-
-Ideas and votes are welcome in [issues](https://github.com/ityashag/infraglass/issues).
+Next: OpenTofu in CI, fuller policy-attachment evaluation, offline cost estimates, and several
+environments in one view. Later, after research: effective-permission evaluation, a visual editor
+that proposes minimal `.tf` diffs (never applies), and an optional team mode that receives
+redacted reports rather than state. See the
+[roadmap](https://ityashag.github.io/infraglass/docs/roadmap.html). Ideas and votes are welcome in
+[issues](https://github.com/ityashag/infraglass/issues).
 
 ## Contributing
 

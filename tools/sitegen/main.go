@@ -57,10 +57,13 @@ var pages = []Page{
 	{Slug: "live-applies", Nav: "Live applies"},
 	{Slug: "plan-review", Nav: "Reviewing plans"},
 	{Slug: "access", Nav: "Access analysis"},
+	{Slug: "explore", Nav: "Explorers"},
 	{Slug: "reports-and-ci", Nav: "Reports and CI"},
+	{Slug: "ci", Nav: "CI and pipelines"},
 	{Slug: "docker", Nav: "Docker"},
 	{Slug: "security", Nav: "Security"},
 	{Slug: "cli", Nav: "Command reference"},
+	{Slug: "roadmap", Nav: "Roadmap"},
 	{Slug: "faq", Nav: "FAQ"},
 }
 

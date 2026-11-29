@@ -33,41 +33,18 @@ For a plan, it gives the totals and a table of every create, update, replace and
 attributes behind each replacement. It also lists any access findings, and how each included run
 went. Values from Terraform are escaped, so nothing in a resource name can break the table.
 
-## GitHub Actions
+## JSON for tools
 
-Comment a plan summary on every pull request, and keep the interactive report as an artefact:
-
-```yaml
-name: Plan
-on: pull_request
-permissions:
-  contents: read
-  pull-requests: write
-jobs:
-  plan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_wrapper: false
-      - uses: actions/setup-go@v6
-        with:
-          go-version: stable
-      - run: go install github.com/ityashag/infraglass/cmd/infraglass@latest
-      - run: terraform init -input=false
-      - run: terraform plan -input=false -out=tfplan
-      - run: infraglass export --plan-file tfplan --format markdown -o plan.md
-      - run: infraglass export --plan-file tfplan -o plan.html
-      - run: gh pr comment "$PR" --body-file plan.md
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: terraform-plan
-          path: plan.html
+```bash
+infraglass export --dir . --plan-file tfplan --format json -o report.json
 ```
 
-Pin the actions to commit SHAs in your own workflows. Cloud credentials for `terraform plan` work
-as they do today; Infraglass needs none.
+The [`infraglass.report/v1`](ci.md#the-json-contract-infraglassreportv1) document has the
+summary, every change with its attribute paths (not values), risks, findings, drift, checks and
+runs.
+
+## In a pipeline
+
+`infraglass check` writes all three reports in one go and can fail the build on the gates you
+choose. The repository is also a GitHub Action that comments on the pull request and uploads the
+reports. See [CI and pipelines](ci.md), which also covers GitLab and Jenkins.
