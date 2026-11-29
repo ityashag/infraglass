@@ -94,14 +94,37 @@ func TestChecksAreReadAndFailuresBecomeRisks(t *testing.T) {
 	if failed == nil || failed.Address != "check.health" || len(failed.Problems) != 1 || !strings.Contains(failed.Problems[0], "4 replicas") {
 		t.Fatalf("failed check = %+v", failed)
 	}
-	found := false
-	for _, r := range snap.Risks {
-		if r.Kind == RiskFailedCheck && r.Severity == "high" && strings.Contains(r.Message, "check.health") {
-			found = true
-		}
+	r := riskOf(snap, RiskFailedCheck, "check.health")
+	if r == nil || r.Severity != "high" || r.Message != "Check block failed: "+failed.Problems[0] {
+		t.Errorf("a failed check isn't a high risk on its own address: %+v", snap.Risks)
 	}
-	if !found {
-		t.Errorf("a failed check isn't a high risk: %+v", snap.Risks)
+}
+
+func TestCheckRisksNameTheirSubjectWithoutRepeatingTheAddress(t *testing.T) {
+	plan := `{"format_version":"1.2","resource_changes":[],"checks":[
+	 {"address":{"to_display":"terraform_data.web","kind":"resource"},"status":"fail","instances":[{"address":{"to_display":"terraform_data.web"},"status":"fail","problems":[{"message":"Needs two zones."}]}]},
+	 {"address":{"to_display":"output.url","kind":"output_value"},"status":"error"},
+	 {"address":{"to_display":"var.replicas","kind":"var"},"status":"fail"},
+	 {"address":{"to_display":"check.health","kind":"check"},"status":"unknown"}]}`
+	snap, err := Load([]byte(plan), Options{Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct{ severity, message string }{
+		"terraform_data.web": {"high", "A condition on this resource failed: Needs two zones."},
+		"output.url":         {"high", "A condition on this output couldn't be evaluated"},
+		"var.replicas":       {"high", "Variable validation failed"},
+		"check.health":       {"low", "Check block can only be evaluated during apply"},
+	}
+	for addr, w := range want {
+		r := riskOf(snap, RiskFailedCheck, addr)
+		if r == nil {
+			t.Errorf("no risk for %s: %+v", addr, snap.Risks)
+			continue
+		}
+		if r.Severity != w.severity || r.Message != w.message {
+			t.Errorf("%s: got %s %q, want %s %q", addr, r.Severity, r.Message, w.severity, w.message)
+		}
 	}
 }
 
