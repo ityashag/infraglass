@@ -126,6 +126,7 @@ kbd {
 }
 .tag.plan { color: var(--update); border-color: color-mix(in srgb, var(--update) 40%, var(--border)); }
 .tag.state { color: var(--create); border-color: color-mix(in srgb, var(--create) 40%, var(--border)); }
+.tag.static { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
 .tag.masked { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .spacer { flex: 1; }
 .search {
@@ -386,6 +387,15 @@ main { position: relative; flex: 1; display: flex; flex-direction: column; min-w
 .log-lines { font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; }
 .log-lines .error { color: var(--errored); }
 .log-lines .warn { color: var(--update); }
+
+.changes { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
+.change { border: 1px solid var(--border); border-left: 3px solid var(--update); border-radius: 6px; padding: 6px 9px; }
+.change.add { border-left-color: var(--create); } .change.remove { border-left-color: var(--delete); }
+.change-path { display: flex; align-items: center; justify-content: space-between; gap: 8px; font: 12px var(--mono); color: var(--muted); }
+.change-values { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 2px; font: 12px var(--mono); word-break: break-all; white-space: pre-wrap; }
+.change-values .before { color: var(--delete); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--delete) 60%, transparent); }
+.change-values .after { color: var(--create); }
+.change-values .arrow-sep { color: var(--muted); }
 
 /* ---------- live footer ---------- */
 .live {

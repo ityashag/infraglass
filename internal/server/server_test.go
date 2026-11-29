@@ -166,7 +166,7 @@ func TestConsoleRedirectsOnlyToAWS(t *testing.T) {
 func TestIndexAndAssets(t *testing.T) {
 	s := newServer(t, nil)
 	rec := request(t, s, http.MethodGet, "/", true)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "/assets/app.js") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "assets/app.js") {
 		t.Fatalf("index = %d", rec.Code)
 	}
 	if rec := request(t, s, http.MethodGet, "/assets/app.js", true); rec.Code != http.StatusOK {

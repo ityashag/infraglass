@@ -11,6 +11,9 @@ It is a single binary. It's read-only, runs on your machine, and needs no cloud 
 no account. Because it only reads Terraform's documented JSON output, it works with any
 Terraform 1.x project and any provider.
 
+**[Live demo](https://ityashag.github.io/infraglass/demo/index.html)** (runs in your browser) ·
+**[Documentation](https://ityashag.github.io/infraglass/docs/getting-started.html)**
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
   <img alt="Infraglass showing a serverless AWS stack: a sidebar with resource counts, access findings and services, and a graph of the resources with their dependencies and live apply status" src="docs/screenshot-light.png">
@@ -26,6 +29,12 @@ infraglass demo
 The demo opens a sample AWS stack (every ID in it is made up) and replays an apply, so you can
 see everything without Terraform or an account. Release binaries for macOS, Linux and Windows
 are on the [releases page](https://github.com/ityashag/infraglass/releases).
+
+Or with Docker:
+
+```bash
+docker run --rm -p 127.0.0.1:7788:7788 ghcr.io/ityashag/infraglass
+```
 
 ## Use it on your project
 
@@ -52,6 +61,13 @@ terraform apply -json tfplan | infraglass record
 so your terminal looks as usual. The viewer animates each resource as it's created, shows the
 run as a timeline, keeps a history of runs, and reloads the state when the apply finishes.
 
+Share a plan or a run as one HTML file that opens anywhere, or post a summary on a pull request:
+
+```bash
+infraglass export --plan-file tfplan -o plan.html
+infraglass export --plan-file tfplan --format markdown > plan.md
+```
+
 You can also point it at saved JSON, which suits CI artefacts:
 
 ```bash
@@ -66,7 +82,8 @@ terraform show -json tfplan > plan.json && infraglass serve --plan plan.json
 | **One picture** | Resources laid out from foundations (left) to the things that use them (right), with service icons, modules and data sources. Links come from three places: references in your configuration, dependencies Terraform recorded, and attribute values that point at another resource's ARN or ID. |
 | **Who can access what** | Policy documents are found in any attribute (role trust policies, inline policies, bucket and key policies, log resource policies, `aws_iam_policy_document` output) and drawn as access links: *this role can `dynamodb:PutItem` on that table*. |
 | **Access findings** | Risky statements flagged with a severity: every action (`*`), every resource, public principals with no condition, `iam:PassRole` on `*`, `NotAction`, and whole-service wildcards. |
-| **Plans** | Every create, update, replace and delete is colour-coded, with the reason for each replace and `(known after apply)` values marked. |
+| **Plans** | Every create, update, replace and delete is colour-coded, with a before-and-after view of each changed attribute and the attribute that forces each replacement. |
+| **Reports** | `infraglass export` writes the whole viewer and its data into one HTML file, with a strict CSP that allows only its own code, or a Markdown summary for pull requests and CI. |
 | **Live applies** | Each resource goes pending → applying → done or failed. There's a progress bar, a Jenkins-style timeline, the full log, and a history of past runs. |
 | **Details** | Each resource's attributes (searchable, sensitive values hidden), its policies, its links, its run activity, and a link to it in the AWS console. |
 | **Views** | Graph, table and timeline. Filter by service, module or plan action, search, use the minimap, export an SVG, switch between light and dark themes. |
@@ -116,9 +133,19 @@ infraglass serve [flags]
 infraglass record [file]    save `terraform ... -json` output while printing it
   --dir DIR             where new run files go (default .infraglass/runs)
 
+infraglass export [source flags]   write a shareable report
+  --format html|markdown   self-contained page (default) or a pull-request summary
+  --run PATH            include a recorded run or runs directory (repeatable)
+  -o FILE               output (default infraglass-report.html, or stdout for markdown)
+
 infraglass demo [--speed N]
+infraglass healthcheck      for container health checks
 infraglass version
 ```
+
+Flags for `serve` and `demo` can also be set with `INFRAGLASS_*` environment variables, such as
+`INFRAGLASS_ADDR`, which the container image uses. The
+[command reference](https://ityashag.github.io/infraglass/docs/cli.html) lists them all.
 
 `record` exits non-zero when Terraform reports an error, so `terraform apply -json tfplan |
 infraglass record` fails a CI step even without `set -o pipefail`.
@@ -137,6 +164,7 @@ flowchart LR
 
 ## Roadmap
 
+- OpenTofu in CI
 - CloudWatch Logs and metrics next to each resource (read-only, with your own credentials)
 - Drift: state against live infrastructure
 - Several workspaces in one view

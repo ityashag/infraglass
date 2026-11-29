@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+{{template "head" .}}
+<title>{{.Page.Title}} · Infraglass docs</title>
+<meta property="og:title" content="{{.Page.Title}} · Infraglass">
+</head>
+<body class="docs">
+{{template "nav" .}}
+<div class="docs-layout">
+  <nav class="side" aria-label="Documentation">
+    <p class="side-title">Documentation</p>
+    {{range .Pages}}<a href="{{.Slug}}.html"{{if eq .Slug $.Page.Slug}} class="current" aria-current="page"{{end}}>{{.Nav}}</a>
+    {{end}}
+    <p class="side-title">More</p>
+    <a href="../demo/index.html">Live demo</a>
+    <a href="{{.Repo}}">Source on GitHub</a>
+  </nav>
+  <article class="prose">
+    <h1>{{.Page.Title}}</h1>
+    {{.Page.Body}}
+    <p class="edit"><a href="{{.Repo}}/edit/main/docs/{{.Page.Slug}}.md">Improve this page on GitHub</a></p>
+  </article>
+</div>
+{{template "footer" .}}
+</body>
+</html>

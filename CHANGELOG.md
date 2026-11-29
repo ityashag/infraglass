@@ -4,6 +4,18 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Added
+
+- Plan review: a before-and-after view of every attribute an update or replace changes, marking
+  the attributes that force a replacement. Changed secrets show as changes but stay masked.
+- `infraglass export`: one self-contained HTML file of the viewer and its data (state or plan,
+  plus recorded runs), or a Markdown summary for pull requests and CI.
+- A documentation website on GitHub Pages, with a live demo that runs in the browser.
+- A container image (`ghcr.io/ityashag/infraglass`): distroless, non-root, multi-arch, with a
+  health check and signed build provenance.
+- `INFRAGLASS_*` environment variables for the `serve` and `demo` flags, and
+  `infraglass healthcheck`.
+
 ## [0.1.1] - 2026-11-29
 
 ### Fixed

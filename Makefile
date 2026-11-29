@@ -5,7 +5,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 COMMIT   ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 LDFLAGS  := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 
-.PHONY: build test race lint fmt vuln sec fuzz fixtures demo check release-snapshot clean
+.PHONY: build test race lint fmt vuln sec fuzz fixtures demo site docker check release-snapshot clean
 
 build: ## Build the binary into bin/
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/infraglass
@@ -39,10 +39,16 @@ fixtures: ## Regenerate testdata/fixtures with the installed Terraform (offline)
 demo: build ## Open the viewer on the built-in sample
 	$(BIN) demo
 
+site: ## Build the documentation website into _site
+	$(GO) run ./tools/sitegen -out _site -version $(VERSION)
+
+docker: ## Build the container image as infraglass:dev
+	docker build --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) -t infraglass:dev .
+
 check: lint race vuln sec ## Everything CI checks
 
 release-snapshot: ## Build release archives locally without publishing
 	goreleaser release --snapshot --clean
 
 clean:
-	rm -rf bin dist
+	rm -rf bin dist _site

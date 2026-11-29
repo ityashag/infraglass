@@ -438,6 +438,10 @@ func (b *builder) finish(opts Options) {
 		for i, d := range r.Policies {
 			r.Policies[i] = d.Mask(mask)
 		}
+		for i := range r.Changes {
+			r.Changes[i].Before = mapStrings(r.Changes[i].Before, mask, 0)
+			r.Changes[i].After = mapStrings(r.Changes[i].After, mask, 0)
+		}
 	}
 
 	b.snap.Edges = make([]*Edge, 0, len(b.edges))

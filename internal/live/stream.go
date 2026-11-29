@@ -412,3 +412,17 @@ func truncate(s string) string {
 	}
 	return s[:maxMessageTextLength] + "…"
 }
+
+// Frame is a run as it stood At milliseconds after it started. A static page plays frames back
+// to show a run without a server.
+type Frame struct {
+	At  int64 `json:"at"`
+	Run *Run  `json:"run"`
+}
+
+// TrimLog keeps only the last n log lines, to keep frames small.
+func (r *Run) TrimLog(n int) {
+	if len(r.Log) > n {
+		r.Log = append(r.Log[:0:0], r.Log[len(r.Log)-n:]...)
+	}
+}

@@ -1,0 +1,16 @@
+# docker compose up, then open the link in `docker compose logs viewer`.
+#
+# Put state.json (from `terraform show -json`) next to this file, and record live applies into
+# ./runs with: terraform apply -json tfplan | infraglass record --dir runs
+services:
+  viewer:
+    image: ghcr.io/ityashag/infraglass:latest
+    build: .
+    command: ["serve", "--state", "/work/state.json", "--follow", "/work/runs"]
+    ports:
+      - "127.0.0.1:7788:7788"
+    volumes:
+      - ./:/work:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
