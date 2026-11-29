@@ -73,6 +73,9 @@ type Resource struct {
 	Values       any               `json:"values"`
 	Policies     []policy.Document `json:"policies,omitempty"`
 	Findings     []policy.Finding  `json:"findings,omitempty"`
+	// Changes lists the attributes an update or replace changes, for plans only.
+	Changes          []Change `json:"changes,omitempty"`
+	ChangesTruncated int      `json:"changes_truncated,omitempty"`
 	// HasConsole says the server can redirect to this resource in the AWS console. The link
 	// itself is kept out of the snapshot, so a masked page never holds an account ID.
 	HasConsole bool `json:"has_console,omitempty"`

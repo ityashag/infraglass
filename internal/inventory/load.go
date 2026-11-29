@@ -197,7 +197,17 @@ func fromResourceChange(rc *tfjson.ResourceChange) *Resource {
 	res.raw = asMap(after)
 	shown := applySensitive(after, normalise(rc.Change.AfterSensitive))
 	res.Values = applyUnknown(shown, normalise(rc.Change.AfterUnknown))
+	if res.Action == ActionUpdate || res.Action == ActionReplace {
+		before := normalise(rc.Change.Before)
+		shownBefore := hideSecrets(applySensitive(before, normalise(rc.Change.BeforeSensitive)), 0)
+		res.Changes, res.ChangesTruncated = diffValues(before, after, shownBefore, hideSecrets(res.Values, 0), asSlice(normalise(rc.Change.ReplacePaths)))
+	}
 	return res
+}
+
+func asSlice(v any) []any {
+	s, _ := v.([]any)
+	return s
 }
 
 func actionOf(a tfjson.Actions) string {
