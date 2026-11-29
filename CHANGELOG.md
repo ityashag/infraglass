@@ -1,0 +1,20 @@
+# Changelog
+
+All notable changes are listed here. The project follows [semantic versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- `infraglass serve`: one picture of a Terraform state or saved plan. It shows every resource,
+  how they depend on each other, and who can access what, read from the policy documents in
+  their attributes.
+- Live applies: `terraform apply -json | infraglass record` streams progress into the open
+  viewer, with a graph overlay, a timeline view and a run history.
+- Access findings for risky policy statements: all actions, all resources, public principals,
+  `iam:PassRole` on `*`, `NotAction`.
+- Graph, table and timeline views; sidebar summary with filters by service, module and plan
+  action; minimap; search; SVG export; light and dark themes.
+- `infraglass demo`: a sample AWS stack with a simulated apply, no Terraform needed.
+- Security: loopback-only by default, session token, Host checks, strict CSP, read-only API,
+  sensitive-value and account-ID masking.

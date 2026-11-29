@@ -1,0 +1,155 @@
+# Infraglass
+
+**See what Terraform built, as one live picture.**
+
+Infraglass turns a Terraform state or plan into a map of your infrastructure: every resource,
+how they depend on each other, and **who can access what**, worked out from the IAM and resource
+policies in your state. Pipe an apply into it and you watch the change happen, resource by
+resource, like a build pipeline.
+
+It is a single binary. It's read-only, runs on your machine, and needs no cloud credentials and
+no account. Because it only reads Terraform's documented JSON output, it works with any
+Terraform 1.x project and any provider.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="Infraglass showing a serverless AWS stack: a sidebar with resource counts, access findings and services, and a graph of the resources with their dependencies and live apply status" src="docs/screenshot-light.png">
+</picture>
+
+## Try it in ten seconds
+
+```bash
+go install github.com/ityashag/infraglass/cmd/infraglass@latest
+infraglass demo
+```
+
+The demo opens a sample AWS stack (every ID in it is made up) and replays an apply, so you can
+see everything without Terraform or an account. Release binaries for macOS, Linux and Windows
+are on the [releases page](https://github.com/ityashag/infraglass/releases).
+
+## Use it on your project
+
+In any initialised Terraform directory:
+
+```bash
+infraglass serve                      # the current state
+```
+
+Before you apply, see what a plan will do:
+
+```bash
+terraform plan -out=tfplan
+infraglass serve --plan-file tfplan   # creates, updates, replaces and deletes, colour-coded
+```
+
+Watch an apply live. Leave the viewer open, and in another terminal:
+
+```bash
+terraform apply -json tfplan | infraglass record
+```
+
+`record` saves the stream to `.infraglass/runs/` and prints the same messages Terraform would,
+so your terminal looks as usual. The viewer animates each resource as it's created, shows the
+run as a timeline, keeps a history of runs, and reloads the state when the apply finishes.
+
+You can also point it at saved JSON, which suits CI artefacts:
+
+```bash
+terraform show -json > state.json && infraglass serve --state state.json
+terraform show -json tfplan > plan.json && infraglass serve --plan plan.json
+```
+
+## What you get
+
+| | |
+|---|---|
+| **One picture** | Resources laid out from foundations (left) to the things that use them (right), with service icons, modules and data sources. Links come from three places: references in your configuration, dependencies Terraform recorded, and attribute values that point at another resource's ARN or ID. |
+| **Who can access what** | Policy documents are found in any attribute (role trust policies, inline policies, bucket and key policies, log resource policies, `aws_iam_policy_document` output) and drawn as access links: *this role can `dynamodb:PutItem` on that table*. |
+| **Access findings** | Risky statements flagged with a severity: every action (`*`), every resource, public principals with no condition, `iam:PassRole` on `*`, `NotAction`, and whole-service wildcards. |
+| **Plans** | Every create, update, replace and delete is colour-coded, with the reason for each replace and `(known after apply)` values marked. |
+| **Live applies** | Each resource goes pending → applying → done or failed. There's a progress bar, a Jenkins-style timeline, the full log, and a history of past runs. |
+| **Details** | Each resource's attributes (searchable, sensitive values hidden), its policies, its links, its run activity, and a link to it in the AWS console. |
+| **Views** | Graph, table and timeline. Filter by service, module or plan action, search, use the minimap, export an SVG, switch between light and dark themes. |
+
+<img alt="The details panel for an IAM role policy, listing what it depends on and what uses it, next to the graph centred on that resource" src="docs/screenshot-access.png">
+
+## Compatibility
+
+Infraglass reads only what Terraform publishes for tools like it:
+
+- `terraform show -json` for state and plans, through
+  [hashicorp/terraform-json](https://github.com/hashicorp/terraform-json), which refuses a format
+  major version it doesn't know instead of misreading it.
+- The [machine-readable UI](https://developer.hashicorp.com/terraform/internals/machine-readable-ui)
+  stream of `apply -json`, `plan -json` and `destroy -json`. Unknown fields are ignored and an
+  unknown major version is refused, as HashiCorp recommends.
+
+It never parses raw state files, never wraps or patches Terraform, and needs no provider, plugin
+or module in your configuration. CI runs it against real Terraform 1.5, 1.9 and the latest
+release. Any provider works: the graph, plan and live views are provider-agnostic. Access links
+and console links currently understand AWS-style policies and ARNs.
+
+## Security
+
+Infraglass is read-only and local by design. It listens on `127.0.0.1` only, behind a random
+session token. It rejects unknown `Host` headers, answers only `GET`, and serves a strict
+Content-Security-Policy. Values Terraform marks sensitive are hidden, and so are
+credential-shaped attributes and AWS account IDs. It makes no cloud API calls at all.
+[SECURITY.md](SECURITY.md) has the full model and how to report a vulnerability.
+
+## Command reference
+
+```text
+infraglass serve [flags]
+  --dir DIR             Terraform working directory (default ".")
+  --plan-file FILE      show a saved plan in --dir instead of the state
+  --state FILE          JSON from `terraform show -json`
+  --plan FILE           JSON from `terraform show -json <planfile>`
+  --follow PATH         stream file or directory to watch (default <dir>/.infraglass/runs)
+  --no-live             don't watch for runs
+  --terraform BIN       terraform or tofu binary (default: found on PATH)
+  --port N              port (default 7788; 0 picks a free one)
+  --no-open             don't open a browser
+  --show-account-ids    don't mask AWS account IDs
+  --addr IP, --allow-remote, --allow-host NAME   serve beyond this machine (see SECURITY.md)
+
+infraglass record [file]    save `terraform ... -json` output while printing it
+  --dir DIR             where new run files go (default .infraglass/runs)
+
+infraglass demo [--speed N]
+infraglass version
+```
+
+`record` exits non-zero when Terraform reports an error, so `terraform apply -json tfplan |
+infraglass record` fails a CI step even without `set -o pipefail`.
+
+## How it works
+
+```mermaid
+flowchart LR
+  TF[terraform show -json] --> L[inventory: resources, links, policies]
+  AJ[terraform apply -json] --> R[infraglass record] --> F[.infraglass/runs/*.jsonl]
+  F --> W[live: run status per resource]
+  L --> S[local server: 127.0.0.1, token, read-only API]
+  W --> S
+  S --> UI[browser: graph, table, timeline]
+```
+
+## Roadmap
+
+- CloudWatch Logs and metrics next to each resource (read-only, with your own credentials)
+- Drift: state against live infrastructure
+- Several workspaces in one view
+- Policies for Google Cloud and Azure
+- A team server mode with sign-in, and a Backstage plugin
+
+Ideas and votes are welcome in [issues](https://github.com/ityashag/infraglass/issues).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). `make check` runs what CI runs.
+
+## License
+
+[Apache License 2.0](LICENSE). Terraform is a trademark of HashiCorp, Inc. Infraglass is an
+independent project, not affiliated with or endorsed by HashiCorp.

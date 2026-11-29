@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Infraglass</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<header class="top">
+  <button type="button" class="btn icon ghost" id="sidebar-toggle" title="Show or hide the sidebar ([)" aria-controls="sidebar" aria-expanded="true">
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 3.5h12M2 8h12M2 12.5h12" /></svg>
+  </button>
+  <div class="brand"><img src="/assets/favicon.svg" alt="" width="22" height="22"><span>Infraglass</span></div>
+  <div class="source" id="source" aria-live="polite"><span class="muted">Loading…</span></div>
+  <div class="spacer"></div>
+  <label class="search"><span class="sr-only">Search resources</span>
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+    <input id="search" type="search" placeholder="Search resources" autocomplete="off" spellcheck="false">
+    <kbd>/</kbd>
+  </label>
+  <div class="seg" role="group" aria-label="View">
+    <button type="button" data-view="graph" aria-pressed="true" title="Graph (G)">Graph</button>
+    <button type="button" data-view="table" aria-pressed="false" title="Table (T)">Table</button>
+    <button type="button" data-view="timeline" aria-pressed="false" title="Timeline of the selected run (L)">Timeline</button>
+  </div>
+  <button type="button" class="btn" id="reload" title="Read the state or plan again (R)">Reload</button>
+  <button type="button" class="btn" id="export" title="Download the graph as SVG">Export</button>
+  <button type="button" class="btn icon ghost" id="help-toggle" title="Keyboard shortcuts (?)">?</button>
+</header>
+
+<div class="notes" id="notes" hidden></div>
+
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Summary and filters"></nav>
+
+  <main>
+    <div class="filters" id="filters" hidden></div>
+    <section class="view" id="graph-view" aria-label="Resource graph">
+      <svg id="graph" role="img" aria-label="Resources and the links between them"></svg>
+      <svg id="minimap" aria-hidden="true"></svg>
+      <div class="zoom">
+        <button type="button" class="btn icon" id="zoom-in" title="Zoom in (+)">+</button>
+        <button type="button" class="btn icon" id="zoom-out" title="Zoom out (−)">−</button>
+        <button type="button" class="btn icon" id="zoom-fit" title="Fit to screen (F)">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+        </button>
+      </div>
+      <div class="empty" id="empty" hidden></div>
+    </section>
+    <section class="view" id="table-view" hidden aria-label="Resource table">
+      <table class="grid">
+        <thead><tr>
+          <th data-sort="address">Address</th><th data-sort="category">Service</th><th data-sort="module">Module</th>
+          <th data-sort="action">Plan</th><th data-sort="phase">Live</th><th data-sort="findings">Findings</th><th data-sort="links">Links</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+    <section class="view" id="timeline-view" hidden aria-label="Run timeline"></section>
+  </main>
+
+  <aside class="panel" id="panel" hidden aria-label="Resource details">
+    <div class="panel-head">
+      <div class="panel-icon" id="panel-icon"></div>
+      <div class="panel-titles">
+        <div class="panel-type" id="panel-type"></div>
+        <h2 id="panel-title"></h2>
+      </div>
+      <button type="button" class="btn icon ghost" id="panel-copy" title="Copy the address">⧉</button>
+      <button type="button" class="btn icon ghost" id="panel-close" title="Close (Esc)">×</button>
+    </div>
+    <div class="tabs" role="tablist" id="tabs">
+      <button type="button" role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button type="button" role="tab" data-tab="attributes" aria-selected="false">Attributes</button>
+      <button type="button" role="tab" data-tab="access" aria-selected="false">Access</button>
+      <button type="button" role="tab" data-tab="activity" aria-selected="false">Activity</button>
+    </div>
+    <div class="panel-body" id="panel-body"></div>
+  </aside>
+</div>
+
+<footer class="live" id="live" hidden>
+  <div class="live-status"><span class="dot" id="live-dot"></span><strong id="live-title">Waiting for a run</strong><span id="live-sub" class="muted"></span></div>
+  <div class="progress" id="progress"><div class="bar" id="progress-bar"></div></div>
+  <div class="live-counts" id="live-counts"></div>
+  <label class="runs"><span class="sr-only">Run</span><select id="runs"></select></label>
+  <button type="button" class="btn" id="log-toggle" aria-expanded="false">Log</button>
+</footer>
+<div class="log" id="log" hidden></div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<div class="overlay" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
+  <div class="dialog">
+    <div class="dialog-head"><h3 id="help-title">Keyboard shortcuts</h3><button type="button" class="btn icon ghost" id="help-close" title="Close">×</button></div>
+    <dl class="keys">
+      <dt><kbd>/</kbd></dt><dd>Search resources</dd>
+      <dt><kbd>G</kbd> <kbd>T</kbd> <kbd>L</kbd></dt><dd>Graph, table, timeline</dd>
+      <dt><kbd>F</kbd></dt><dd>Fit the graph to the screen</dd>
+      <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in and out</dd>
+      <dt><kbd>[</kbd></dt><dd>Show or hide the sidebar</dd>
+      <dt><kbd>R</kbd></dt><dd>Reload the state or plan</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Close the panel or clear the search</dd>
+      <dt><kbd>?</kbd></dt><dd>This list</dd>
+    </dl>
+    <p class="muted small">Drag to pan, scroll or pinch to zoom, click a resource for its attributes, access and activity.</p>
+  </div>
+</div>
+
+<script src="/assets/app.js"></script>
+</body>
+</html>

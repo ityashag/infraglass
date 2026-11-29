@@ -1,0 +1,23 @@
+# Build output
+/dist/
+/infraglass
+/infraglass.exe
+*.test
+*.out
+coverage.*
+
+# Runs recorded while trying the tool on this repository
+.infraglass/
+
+# Terraform working files: never commit state, plans or provider caches
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,92 @@
+# Based on the samber/cc-skills-golang golang-lint defaults: every correctness and security
+# linter is on; a few purely stylistic ones (wsl, funlen, paralleltest) are left off.
+version: "2"
+run:
+  timeout: 5m
+  tests: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+linters:
+  enable:
+    # correctness
+    - govet
+    - staticcheck
+    - unused
+    - errcheck
+    - errorlint
+    - nilerr
+    - forcetypeassert
+    - copyloopvar
+    - durationcheck
+    - reassign
+    - exhaustive
+    # style that catches bugs
+    - gocritic
+    - revive
+    - misspell
+    - dupword
+    - predeclared
+    - errname
+    - unconvert
+    - ineffassign
+    - usestdlibvars
+    - intrange
+    - modernize
+    - nolintlint
+    - gocyclo
+    # security and resources
+    - gosec
+    - asciicheck
+    - bidichk
+    - bodyclose
+    - noctx
+    - containedctx
+    - fatcontext
+    # logging and tests
+    - sloglint
+    - thelper
+    - usetesting
+  settings:
+    errcheck:
+      check-type-assertions: true
+      # Writes to the terminal or to an HTTP client that has gone away have nothing useful to
+      # do with the error.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gocyclo:
+      min-complexity: 30
+    exhaustive:
+      default-signifies-exhaustive: true
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: errorf
+        - name: error-return
+        - name: error-strings
+        - name: receiver-naming
+        - name: unused-parameter
+          disabled: true
+  exclusions:
+    rules:
+      # Tests assert on known fixture shapes; an unchecked assertion failing is a test failure.
+      - path: _test\.go
+        linters: [forcetypeassert, errcheck, gosec]
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/ityashag/infraglass

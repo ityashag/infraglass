@@ -1,0 +1,21 @@
+Infraglass
+Copyright 2026 The Infraglass authors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Release binaries include the following third-party Go modules, each under its own license.
+The source of every module is available at its import path.
+
+  github.com/hashicorp/terraform-json   Mozilla Public License 2.0
+  github.com/hashicorp/terraform-exec   Mozilla Public License 2.0
+  github.com/hashicorp/go-version       Mozilla Public License 2.0
+  github.com/zclconf/go-cty             MIT License
+  github.com/apparentlymart/go-textseg  MIT License
+  golang.org/x/text                     BSD 3-Clause License
+
+The Mozilla Public License 2.0 modules are used unmodified; their source is available at
+https://github.com/hashicorp.
+
+Terraform is a trademark of HashiCorp, Inc. Infraglass is an independent project and is not
+affiliated with, endorsed by or sponsored by HashiCorp. AWS is a trademark of Amazon.com, Inc.
+or its affiliates.

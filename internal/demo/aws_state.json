@@ -1,0 +1,490 @@
+{
+ "format_version": "1.0",
+ "terraform_version": "1.17.2",
+ "values": {
+  "outputs": {
+   "api_endpoint": {
+    "sensitive": false,
+    "value": "https://a1b2c3d4e5.execute-api.us-east-1.amazonaws.com",
+    "type": "string"
+   }
+  },
+  "root_module": {
+   "resources": [
+    {
+     "address": "data.aws_caller_identity.current",
+     "mode": "data",
+     "type": "aws_caller_identity",
+     "name": "current",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "account_id": "123456789012",
+      "arn": "arn:aws:sts::123456789012:assumed-role/demo-admin/session",
+      "id": "123456789012",
+      "user_id": "AROAEXAMPLEID:session"
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_kms_key.data",
+     "mode": "managed",
+     "type": "aws_kms_key",
+     "name": "data",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:kms:us-east-1:123456789012:key/4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17",
+      "id": "4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17",
+      "key_id": "4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17",
+      "description": "Encrypts the demo table and logs",
+      "enable_key_rotation": true,
+      "deletion_window_in_days": 30,
+      "key_usage": "ENCRYPT_DECRYPT",
+      "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Root\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::123456789012:root\"},\"Action\":\"kms:*\",\"Resource\":\"*\"},{\"Sid\":\"Logs\",\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"logs.us-east-1.amazonaws.com\"},\"Action\":[\"kms:Encrypt*\",\"kms:Decrypt*\",\"kms:GenerateDataKey*\"],\"Resource\":\"*\"},{\"Sid\":\"Api\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::123456789012:role/demo-api-role\"},\"Action\":[\"kms:Decrypt\",\"kms:GenerateDataKey\"],\"Resource\":\"*\"}]}",
+      "tags": {
+       "app": "demo"
+      }
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "data.aws_caller_identity.current",
+      "aws_iam_role.api"
+     ]
+    },
+    {
+     "address": "aws_kms_alias.data",
+     "mode": "managed",
+     "type": "aws_kms_alias",
+     "name": "data",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:kms:us-east-1:123456789012:alias/demo-data",
+      "id": "alias/demo-data",
+      "name": "alias/demo-data",
+      "target_key_arn": "arn:aws:kms:us-east-1:123456789012:key/4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17",
+      "target_key_id": "4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17"
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_kms_key.data"
+     ]
+    },
+    {
+     "address": "aws_dynamodb_table.items",
+     "mode": "managed",
+     "type": "aws_dynamodb_table",
+     "name": "items",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:dynamodb:us-east-1:123456789012:table/demo-items",
+      "id": "demo-items",
+      "name": "demo-items",
+      "billing_mode": "PAY_PER_REQUEST",
+      "hash_key": "pk",
+      "range_key": "sk",
+      "stream_enabled": true,
+      "stream_view_type": "NEW_AND_OLD_IMAGES",
+      "stream_arn": "arn:aws:dynamodb:us-east-1:123456789012:table/demo-items/stream/2026-01-02T03:04:05.000",
+      "deletion_protection_enabled": true,
+      "attribute": [
+       {
+        "name": "pk",
+        "type": "S"
+       },
+       {
+        "name": "sk",
+        "type": "S"
+       }
+      ],
+      "point_in_time_recovery": [
+       {
+        "enabled": true
+       }
+      ],
+      "server_side_encryption": [
+       {
+        "enabled": true,
+        "kms_key_arn": "arn:aws:kms:us-east-1:123456789012:key/4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17"
+       }
+      ],
+      "tags": {
+       "app": "demo"
+      }
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_kms_key.data"
+     ]
+    },
+    {
+     "address": "aws_iam_role.api",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "api",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::123456789012:role/demo-api-role",
+      "id": "demo-api-role",
+      "name": "demo-api-role",
+      "path": "/",
+      "max_session_duration": 3600,
+      "unique_id": "AROAEXAMPLEAPIROLE",
+      "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Service\":\"lambda.amazonaws.com\"},\"Action\":\"sts:AssumeRole\"}]}",
+      "tags": {
+       "app": "demo"
+      }
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_iam_role_policy.api",
+     "mode": "managed",
+     "type": "aws_iam_role_policy",
+     "name": "api",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "id": "demo-api-role:demo-api-access",
+      "name": "demo-api-access",
+      "role": "demo-api-role",
+      "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"Items\",\"Effect\":\"Allow\",\"Action\":[\"dynamodb:GetItem\",\"dynamodb:PutItem\",\"dynamodb:Query\"],\"Resource\":[\"arn:aws:dynamodb:us-east-1:123456789012:table/demo-items\"]},{\"Sid\":\"Decrypt\",\"Effect\":\"Allow\",\"Action\":[\"kms:Decrypt\",\"kms:GenerateDataKey\"],\"Resource\":\"arn:aws:kms:us-east-1:123456789012:key/4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17\"},{\"Sid\":\"Logs\",\"Effect\":\"Allow\",\"Action\":[\"logs:CreateLogStream\",\"logs:PutLogEvents\"],\"Resource\":\"arn:aws:logs:us-east-1:123456789012:log-group:/aws/lambda/demo-api:*\"},{\"Sid\":\"Assets\",\"Effect\":\"Allow\",\"Action\":\"s3:*\",\"Resource\":[\"arn:aws:s3:::demo-assets-7f3a\",\"arn:aws:s3:::demo-assets-7f3a/*\"]},{\"Sid\":\"Network\",\"Effect\":\"Allow\",\"Action\":[\"ec2:CreateNetworkInterface\",\"ec2:DescribeNetworkInterfaces\",\"ec2:DeleteNetworkInterface\"],\"Resource\":\"*\"}]}"
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_iam_role.api",
+      "aws_dynamodb_table.items",
+      "aws_kms_key.data",
+      "aws_cloudwatch_log_group.api",
+      "aws_s3_bucket.assets"
+     ]
+    },
+    {
+     "address": "aws_cloudwatch_log_group.api",
+     "mode": "managed",
+     "type": "aws_cloudwatch_log_group",
+     "name": "api",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:logs:us-east-1:123456789012:log-group:/aws/lambda/demo-api",
+      "id": "/aws/lambda/demo-api",
+      "name": "/aws/lambda/demo-api",
+      "retention_in_days": 30,
+      "kms_key_id": "arn:aws:kms:us-east-1:123456789012:key/4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17",
+      "log_group_class": "STANDARD",
+      "tags": {
+       "app": "demo"
+      }
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_kms_key.data"
+     ]
+    },
+    {
+     "address": "aws_lambda_function.api",
+     "mode": "managed",
+     "type": "aws_lambda_function",
+     "name": "api",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:lambda:us-east-1:123456789012:function:demo-api",
+      "id": "demo-api",
+      "function_name": "demo-api",
+      "role": "arn:aws:iam::123456789012:role/demo-api-role",
+      "runtime": "python3.13",
+      "handler": "app.handler",
+      "architectures": [
+       "arm64"
+      ],
+      "memory_size": 512,
+      "timeout": 30,
+      "invoke_arn": "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:123456789012:function:demo-api/invocations",
+      "kms_key_arn": "arn:aws:kms:us-east-1:123456789012:key/4f1c2a9e-7d3b-4e8a-9c61-2b5d8e0f3a17",
+      "environment": [
+       {
+        "variables": {
+         "TABLE_NAME": "demo-items",
+         "API_TOKEN": "demo-value-not-a-secret"
+        }
+       }
+      ],
+      "logging_config": [
+       {
+        "log_format": "JSON",
+        "log_group": "/aws/lambda/demo-api",
+        "application_log_level": "INFO",
+        "system_log_level": "WARN"
+       }
+      ],
+      "vpc_config": [
+       {
+        "subnet_ids": [
+         "subnet-0aa11bb22cc33dd44",
+         "subnet-0ee55ff66aa77bb88"
+        ],
+        "security_group_ids": [
+         "sg-0c1d2e3f4a5b6c7d8"
+        ],
+        "vpc_id": "vpc-0a1b2c3d4e5f60718"
+       }
+      ],
+      "tags": {
+       "app": "demo"
+      }
+     },
+     "sensitive_values": {
+      "environment": [
+       {
+        "variables": {
+         "API_TOKEN": true
+        }
+       }
+      ]
+     },
+     "depends_on": [
+      "aws_iam_role.api",
+      "aws_iam_role_policy.api",
+      "aws_cloudwatch_log_group.api",
+      "aws_kms_key.data",
+      "module.network.aws_subnet.private",
+      "module.network.aws_security_group.lambda"
+     ]
+    },
+    {
+     "address": "aws_apigatewayv2_api.http",
+     "mode": "managed",
+     "type": "aws_apigatewayv2_api",
+     "name": "http",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:apigateway:us-east-1::/apis/a1b2c3d4e5",
+      "id": "a1b2c3d4e5",
+      "name": "demo-api",
+      "protocol_type": "HTTP",
+      "api_endpoint": "https://a1b2c3d4e5.execute-api.us-east-1.amazonaws.com",
+      "execution_arn": "arn:aws:execute-api:us-east-1:123456789012:a1b2c3d4e5"
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_apigatewayv2_integration.lambda",
+     "mode": "managed",
+     "type": "aws_apigatewayv2_integration",
+     "name": "lambda",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "id": "int0a1b2c3",
+      "api_id": "a1b2c3d4e5",
+      "integration_type": "AWS_PROXY",
+      "integration_uri": "arn:aws:lambda:us-east-1:123456789012:function:demo-api",
+      "payload_format_version": "2.0"
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_apigatewayv2_api.http",
+      "aws_lambda_function.api"
+     ]
+    },
+    {
+     "address": "aws_lambda_permission.api",
+     "mode": "managed",
+     "type": "aws_lambda_permission",
+     "name": "api",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "id": "AllowAPIGatewayInvoke",
+      "action": "lambda:InvokeFunction",
+      "function_name": "arn:aws:lambda:us-east-1:123456789012:function:demo-api",
+      "principal": "apigateway.amazonaws.com",
+      "source_arn": "arn:aws:execute-api:us-east-1:123456789012:a1b2c3d4e5/*/*",
+      "statement_id": "AllowAPIGatewayInvoke"
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_lambda_function.api",
+      "aws_apigatewayv2_api.http"
+     ]
+    },
+    {
+     "address": "aws_s3_bucket.assets",
+     "mode": "managed",
+     "type": "aws_s3_bucket",
+     "name": "assets",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:s3:::demo-assets-7f3a",
+      "id": "demo-assets-7f3a",
+      "bucket": "demo-assets-7f3a",
+      "bucket_regional_domain_name": "demo-assets-7f3a.s3.us-east-1.amazonaws.com",
+      "force_destroy": false,
+      "tags": {
+       "app": "demo"
+      }
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_s3_bucket_policy.assets",
+     "mode": "managed",
+     "type": "aws_s3_bucket_policy",
+     "name": "assets",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "id": "demo-assets-7f3a",
+      "bucket": "demo-assets-7f3a",
+      "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Sid\":\"PublicRead\",\"Effect\":\"Allow\",\"Principal\":\"*\",\"Action\":\"s3:GetObject\",\"Resource\":\"arn:aws:s3:::demo-assets-7f3a/*\"},{\"Sid\":\"ApiWrite\",\"Effect\":\"Allow\",\"Principal\":{\"AWS\":\"arn:aws:iam::123456789012:role/demo-api-role\"},\"Action\":[\"s3:PutObject\"],\"Resource\":\"arn:aws:s3:::demo-assets-7f3a/*\"}]}"
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_s3_bucket.assets",
+      "aws_iam_role.api"
+     ]
+    },
+    {
+     "address": "aws_iam_role.ci",
+     "mode": "managed",
+     "type": "aws_iam_role",
+     "name": "ci",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "arn": "arn:aws:iam::123456789012:role/demo-ci-deploy",
+      "id": "demo-ci-deploy",
+      "name": "demo-ci-deploy",
+      "path": "/",
+      "max_session_duration": 3600,
+      "assume_role_policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Principal\":{\"Federated\":\"arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com\"},\"Action\":\"sts:AssumeRoleWithWebIdentity\",\"Condition\":{\"StringLike\":{\"token.actions.githubusercontent.com:sub\":\"repo:example/demo:ref:refs/heads/main\"}}}]}"
+     },
+     "sensitive_values": {}
+    },
+    {
+     "address": "aws_iam_role_policy.ci",
+     "mode": "managed",
+     "type": "aws_iam_role_policy",
+     "name": "ci",
+     "provider_name": "registry.terraform.io/hashicorp/aws",
+     "schema_version": 0,
+     "values": {
+      "id": "demo-ci-deploy:deploy",
+      "name": "deploy",
+      "role": "demo-ci-deploy",
+      "policy": "{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":\"*\",\"Resource\":\"*\"}]}"
+     },
+     "sensitive_values": {},
+     "depends_on": [
+      "aws_iam_role.ci"
+     ]
+    }
+   ],
+   "child_modules": [
+    {
+     "address": "module.network",
+     "resources": [
+      {
+       "address": "module.network.aws_vpc.main",
+       "mode": "managed",
+       "type": "aws_vpc",
+       "name": "main",
+       "provider_name": "registry.terraform.io/hashicorp/aws",
+       "schema_version": 0,
+       "values": {
+        "arn": "arn:aws:ec2:us-east-1:123456789012:vpc/vpc-0a1b2c3d4e5f60718",
+        "id": "vpc-0a1b2c3d4e5f60718",
+        "cidr_block": "10.20.0.0/16",
+        "enable_dns_hostnames": true,
+        "enable_dns_support": true,
+        "tags": {
+         "Name": "demo"
+        }
+       },
+       "sensitive_values": {}
+      },
+      {
+       "address": "module.network.aws_subnet.private[0]",
+       "mode": "managed",
+       "type": "aws_subnet",
+       "name": "private",
+       "provider_name": "registry.terraform.io/hashicorp/aws",
+       "schema_version": 0,
+       "values": {
+        "arn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-0aa11bb22cc33dd44",
+        "id": "subnet-0aa11bb22cc33dd44",
+        "vpc_id": "vpc-0a1b2c3d4e5f60718",
+        "cidr_block": "10.20.1.0/24",
+        "availability_zone": "us-east-1a",
+        "map_public_ip_on_launch": false
+       },
+       "sensitive_values": {},
+       "index": 0,
+       "depends_on": [
+        "module.network.aws_vpc.main"
+       ]
+      },
+      {
+       "address": "module.network.aws_subnet.private[1]",
+       "mode": "managed",
+       "type": "aws_subnet",
+       "name": "private",
+       "provider_name": "registry.terraform.io/hashicorp/aws",
+       "schema_version": 0,
+       "values": {
+        "arn": "arn:aws:ec2:us-east-1:123456789012:subnet/subnet-0ee55ff66aa77bb88",
+        "id": "subnet-0ee55ff66aa77bb88",
+        "vpc_id": "vpc-0a1b2c3d4e5f60718",
+        "cidr_block": "10.20.2.0/24",
+        "availability_zone": "us-east-1b",
+        "map_public_ip_on_launch": false
+       },
+       "sensitive_values": {},
+       "index": 1,
+       "depends_on": [
+        "module.network.aws_vpc.main"
+       ]
+      },
+      {
+       "address": "module.network.aws_security_group.lambda",
+       "mode": "managed",
+       "type": "aws_security_group",
+       "name": "lambda",
+       "provider_name": "registry.terraform.io/hashicorp/aws",
+       "schema_version": 0,
+       "values": {
+        "arn": "arn:aws:ec2:us-east-1:123456789012:security-group/sg-0c1d2e3f4a5b6c7d8",
+        "id": "sg-0c1d2e3f4a5b6c7d8",
+        "name": "demo-lambda",
+        "vpc_id": "vpc-0a1b2c3d4e5f60718",
+        "egress": [
+         {
+          "cidr_blocks": [
+           "0.0.0.0/0"
+          ],
+          "from_port": 443,
+          "to_port": 443,
+          "protocol": "tcp",
+          "description": "HTTPS out"
+         }
+        ],
+        "ingress": []
+       },
+       "sensitive_values": {},
+       "depends_on": [
+        "module.network.aws_vpc.main"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
