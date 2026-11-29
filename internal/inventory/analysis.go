@@ -126,15 +126,18 @@ func (b *builder) analyse(mask func(string) string) {
 	for _, c := range s.Checks {
 		switch c.Status {
 		case string(tfjson.CheckStatusFail), string(tfjson.CheckStatusError):
-			msg := fmt.Sprintf("%s %s %s", checkKindLabel(c.Kind), c.Address, c.Status)
+			msg := checkSubject(c.Kind) + " failed"
+			if c.Status == string(tfjson.CheckStatusError) {
+				msg = checkSubject(c.Kind) + " couldn't be evaluated"
+			}
 			if len(c.Problems) > 0 {
 				msg += ": " + c.Problems[0]
 			}
-			s.Risks = append(s.Risks, Risk{Severity: policy.SeverityHigh, Kind: RiskFailedCheck, Address: checkResource(c), Message: msg})
+			s.Risks = append(s.Risks, Risk{Severity: policy.SeverityHigh, Kind: RiskFailedCheck, Address: c.Address, Message: msg})
 		case string(tfjson.CheckStatusUnknown):
 			s.Risks = append(s.Risks, Risk{
-				Severity: policy.SeverityLow, Kind: RiskFailedCheck, Address: checkResource(c),
-				Message: fmt.Sprintf("%s %s can only be checked during apply", checkKindLabel(c.Kind), c.Address),
+				Severity: policy.SeverityLow, Kind: RiskFailedCheck, Address: c.Address,
+				Message: checkSubject(c.Kind) + " can only be evaluated during apply",
 			})
 		}
 	}
@@ -198,26 +201,18 @@ func driftVerb(action string) string {
 	}
 }
 
-func checkKindLabel(kind string) string {
+// checkSubject names what a check result is about. The risk's address says which one, so the
+// message doesn't repeat it.
+func checkSubject(kind string) string {
 	switch kind {
 	case "resource":
-		return "Condition on"
+		return "A condition on this resource"
 	case "output_value":
-		return "Condition on output"
-	case "check":
-		return "Check"
+		return "A condition on this output"
 	case "var":
-		return "Validation of"
+		return "Variable validation"
 	}
-	return "Check"
-}
-
-// checkResource is the resource a check is about, when it is about one.
-func checkResource(c Check) string {
-	if c.Kind == "resource" {
-		return c.Address
-	}
-	return ""
+	return "Check block"
 }
 
 func plural(n int) string {

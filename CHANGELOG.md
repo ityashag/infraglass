@@ -4,6 +4,12 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Fixed
+
+- Risks from check results always name what they're about (`check.health`, `var.replicas`,
+  `output.url` or the resource), so the "Review first" table never has an empty address. Their
+  message says what failed ("Check block failed: …") without repeating the address.
+
 ## [0.2.0] - 2026-11-30
 
 ### Security

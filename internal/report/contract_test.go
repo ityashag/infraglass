@@ -117,7 +117,11 @@ func TestMarkdownShowsGatesRisksDriftChecksAndOutcome(t *testing.T) {
 			t.Errorf("markdown lacks %q:\n%s", want, md)
 		}
 	}
-	if md := Markdown(payload(t, "plan_checks.json")); !strings.Contains(md, "| fail | `check.health` | demo: at least 4 replicas") {
+	md = Markdown(payload(t, "plan_checks.json"))
+	if !strings.Contains(md, "| fail | `check.health` | demo: at least 4 replicas") {
 		t.Errorf("checks table missing:\n%s", md)
+	}
+	if !strings.Contains(md, "| Severity | Address | Why |") || !strings.Contains(md, "| high | `check.health` | Check block failed: demo: at least 4 replicas") {
+		t.Errorf("a failed check's risk row lacks its address or reads badly:\n%s", md)
 	}
 }

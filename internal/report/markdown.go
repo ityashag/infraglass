@@ -156,7 +156,7 @@ func writeRisks(b *strings.Builder, s *inventory.Snapshot) {
 		return
 	}
 	fmt.Fprintf(b, "### Review first: %d high, %d medium, %d low\n\n", s.Summary.Risks[policy.SeverityHigh], s.Summary.Risks[policy.SeverityMedium], s.Summary.Risks[policy.SeverityLow])
-	b.WriteString("| Severity | Resource | Why |\n|---|---|---|\n")
+	b.WriteString("| Severity | Address | Why |\n|---|---|---|\n")
 	for i, r := range s.Risks {
 		if i == maxRows {
 			fmt.Fprintf(b, "| | …and %d more | |\n", len(s.Risks)-maxRows)
