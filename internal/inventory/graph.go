@@ -459,6 +459,22 @@ func (b *builder) finish(opts Options) {
 	if b.capped {
 		b.snap.Notes = append(b.snap.Notes, "The graph has more links than can be shown; some were left out.")
 	}
+	for i := range b.snap.Drift {
+		for j := range b.snap.Drift[i].Changes {
+			c := &b.snap.Drift[i].Changes[j]
+			c.Before, c.After = mapStrings(c.Before, mask, 0), mapStrings(c.After, mask, 0)
+		}
+	}
+	for i := range b.snap.Checks {
+		for j, p := range b.snap.Checks[i].Problems {
+			b.snap.Checks[i].Problems[j] = mask(p)
+		}
+	}
+	b.explore()
+	b.analyse(mask)
+	if b.snap.Risks == nil {
+		b.snap.Risks = []Risk{}
+	}
 	if b.snap.Resources == nil {
 		b.snap.Resources = []*Resource{} // serialise as [], never null
 	}
@@ -472,7 +488,16 @@ func summarise(s *Snapshot) Summary {
 		Types:    map[string]int{},
 		Findings: map[string]int{},
 		Edges:    map[string]int{},
+		Risks:    map[string]int{},
+		Checks:   map[string]int{},
 	}
+	for _, r := range s.Risks {
+		sum.Risks[r.Severity]++
+	}
+	for _, c := range s.Checks {
+		sum.Checks[c.Status]++
+	}
+	sum.Drifted = len(s.Drift)
 	modules := map[string]bool{}
 	for _, r := range s.Resources {
 		if r.Mode == string(tfjson.DataResourceMode) {
@@ -498,4 +523,35 @@ func summarise(s *Snapshot) Summary {
 	}
 	sum.Modules = len(modules)
 	return sum
+}
+
+// explore builds the explorer views and attaches their findings to the resources they are about,
+// so they also count in the summary, the risks and the CI gates.
+func (b *builder) explore() {
+	s := b.snap
+	s.Insights.Network = buildNetwork(s.Resources)
+	s.Insights.IAM = buildIAM(s)
+	s.Insights.DynamoDB = buildDynamo(s)
+	if n := s.Insights.Network; n != nil {
+		for _, sg := range n.SecurityGroups {
+			if r := b.byAddr[sg.Address]; r != nil {
+				r.Findings = append(r.Findings, sg.Findings...)
+			}
+		}
+	}
+	if iam := s.Insights.IAM; iam != nil {
+		for _, role := range iam.Roles {
+			r := b.byAddr[role.Address]
+			for _, f := range role.Findings {
+				if r != nil && f.Rule == "broad-managed-policy" {
+					r.Findings = append(r.Findings, f)
+				}
+			}
+		}
+	}
+	for _, t := range s.Insights.DynamoDB {
+		if r := b.byAddr[t.Address]; r != nil {
+			r.Findings = append(r.Findings, t.Findings...)
+		}
+	}
 }

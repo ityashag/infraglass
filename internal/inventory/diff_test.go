@@ -139,3 +139,35 @@ func TestDiffMasksAccountIDs(t *testing.T) {
 		t.Errorf("changes = %s", data)
 	}
 }
+
+func TestDiffBetweenSnapshots(t *testing.T) {
+	create := loadFixture(t, "plan_create.json", Options{})
+	state := loadFixture(t, "state.json", Options{})
+	d := Diff(create, state)
+	if len(d.Added) != 0 || len(d.Removed) != 0 || len(d.Changed) == 0 {
+		t.Fatalf("diff = %+v", d)
+	}
+	// Planned values become known after the apply: the outputs and ids change from unknown.
+	found := false
+	for _, c := range d.Changed {
+		if c.Address == "terraform_data.network" {
+			for _, ch := range c.Changes {
+				if ch.Path == "id" && ch.Before == UnknownPlaceholder {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Errorf("terraform_data.network's id should go from unknown to known: %+v", d.Changed)
+	}
+	same := Diff(state, state)
+	if len(same.Changed)+len(same.Added)+len(same.Removed) != 0 || same.Same != len(state.Resources) {
+		t.Errorf("a state differs from itself: %+v", same)
+	}
+	change := loadFixture(t, "plan_change.json", Options{})
+	d = Diff(state, change)
+	if strings.Join(d.Added, ",") != "module.logs_removed.terraform_data.group" {
+		t.Errorf("added = %v", d.Added)
+	}
+}

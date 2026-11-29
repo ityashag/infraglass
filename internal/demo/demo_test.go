@@ -16,7 +16,7 @@ func TestSampleLoadsWithFindingsAndGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Summary.Resources != 18 || snap.Summary.DataSources != 1 || snap.Summary.Modules != 1 {
+	if snap.Summary.Resources != 43 || snap.Summary.DataSources != 1 || snap.Summary.Modules != 1 {
 		t.Errorf("summary = %+v", snap.Summary)
 	}
 	if snap.Summary.Findings["high"] == 0 {
@@ -75,7 +75,7 @@ func TestFramesEndWithEveryResourceComplete(t *testing.T) {
 		t.Fatalf("%d frames", len(frames))
 	}
 	last := frames[len(frames)-1].Run
-	if last.Status != live.StatusSucceeded || last.Progress()[live.PhaseComplete] != 18 || len(last.Log) > 30 {
+	if last.Status != live.StatusSucceeded || last.Progress()[live.PhaseComplete] != 43 || len(last.Log) > 30 {
 		t.Errorf("last frame: status %s, progress %v, %d log lines", last.Status, last.Progress(), len(last.Log))
 	}
 	data, _ := json.Marshal(frames)

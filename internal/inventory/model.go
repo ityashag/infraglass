@@ -55,6 +55,21 @@ type Snapshot struct {
 	Edges            []*Edge     `json:"edges"`
 	Summary          Summary     `json:"summary"`
 	Notes            []string    `json:"notes,omitempty"`
+	// Risks are what a reviewer should look at first, most severe first.
+	Risks []Risk `json:"risks"`
+	// Drift lists resources Terraform found changed outside it while planning.
+	Drift []Drift `json:"drift,omitempty"`
+	// Checks are precondition, postcondition, check-block and validation results.
+	Checks []Check `json:"checks,omitempty"`
+	// Insights are the explorer views built from the resources.
+	Insights Insights `json:"insights"`
+}
+
+// Insights groups the explorers: network structure, identities and access, DynamoDB tables.
+type Insights struct {
+	Network  *Network       `json:"network,omitempty"`
+	IAM      *IAM           `json:"iam,omitempty"`
+	DynamoDB []*DynamoTable `json:"dynamodb,omitempty"`
 }
 
 // Resource is one resource instance (or a deposed object of one).
@@ -76,6 +91,11 @@ type Resource struct {
 	// Changes lists the attributes an update or replace changes, for plans only.
 	Changes          []Change `json:"changes,omitempty"`
 	ChangesTruncated int      `json:"changes_truncated,omitempty"`
+	// Dependents counts the resources that depend on this one, directly and through others: its
+	// blast radius.
+	Dependents       int  `json:"dependents"`
+	DirectDependents int  `json:"direct_dependents"`
+	Drifted          bool `json:"drifted,omitempty"`
 	// HasConsole says the server can redirect to this resource in the AWS console. The link
 	// itself is kept out of the snapshot, so a masked page never holds an account ID.
 	HasConsole bool `json:"has_console,omitempty"`
@@ -115,6 +135,9 @@ type Summary struct {
 	Types       map[string]int `json:"types"`
 	Findings    map[string]int `json:"findings"`
 	Edges       map[string]int `json:"edges"`
+	Risks       map[string]int `json:"risks"`
+	Drifted     int            `json:"drifted"`
+	Checks      map[string]int `json:"checks"`
 }
 
 // Options control how values are shown.
