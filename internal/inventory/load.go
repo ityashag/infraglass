@@ -150,6 +150,7 @@ func fromStateResource(r *tfjson.StateResource) *Resource {
 	if r.DeposedKey != "" {
 		addr += " (deposed " + r.DeposedKey + ")"
 	}
+	shown := applySensitive(raw, sens)
 	return &Resource{
 		Address:    addr,
 		Module:     moduleOf(r.Address),
@@ -160,8 +161,8 @@ func fromStateResource(r *tfjson.StateResource) *Resource {
 		Provider:   r.ProviderName,
 		Tainted:    r.Tainted,
 		Deposed:    r.DeposedKey,
-		Values:     applySensitive(raw, sens),
-		raw:        asMap(raw),
+		Values:     shown,
+		raw:        asMap(shown),
 		configAddr: ConfigAddress(r.Address),
 	}
 }
@@ -189,13 +190,13 @@ func fromResourceChange(rc *tfjson.ResourceChange) *Resource {
 	res.Action = actionOf(rc.Change.Actions)
 	if res.Action == ActionDelete || res.Action == ActionForget {
 		before := normalise(rc.Change.Before)
-		res.raw = asMap(before)
 		res.Values = applySensitive(before, normalise(rc.Change.BeforeSensitive))
+		res.raw = asMap(res.Values)
 		return res
 	}
 	after := normalise(rc.Change.After)
-	res.raw = asMap(after)
 	shown := applySensitive(after, normalise(rc.Change.AfterSensitive))
+	res.raw = asMap(shown)
 	res.Values = applyUnknown(shown, normalise(rc.Change.AfterUnknown))
 	if res.Action == ActionUpdate || res.Action == ActionReplace {
 		before := normalise(rc.Change.Before)

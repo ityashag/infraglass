@@ -80,7 +80,10 @@ type Resource struct {
 	// itself is kept out of the snapshot, so a masked page never holds an account ID.
 	HasConsole bool `json:"has_console,omitempty"`
 
-	raw        map[string]any // unmasked values, used only for matching
+	// raw holds the values with Terraform's sensitive values already removed (but before account
+	// masking and credential hiding). Links and policies are built from it, so nothing derived
+	// from a resource can contain a value Terraform marked sensitive.
+	raw        map[string]any
 	configAddr string
 	consoleURL string
 }
