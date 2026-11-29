@@ -62,6 +62,10 @@
     search: "",
     edgeKinds: { dependency: true, value: true, grants: true },
     onlyFindings: false,
+    blast: null,
+    exploreTab: "network",
+    runTab: "timeline",
+    logFilter: { q: "", level: "", type: "", address: "" },
     hideData: false,
     filters: { category: null, module: null, action: null },
     runs: [],
@@ -434,6 +438,36 @@
     return { nodes, width, height };
   }
 
+  // ---------- blast radius ----------
+
+  const DEP_KINDS = ["reference", "depends_on", "value"];
+
+  // Resources that depend on addr, directly and through others (what changing it can affect),
+  // and what addr itself depends on.
+  function blastRadius(addr) {
+    const users = new Map(), uses = new Map();
+    for (const e of state.snap.edges) {
+      if (!e.kinds.some((k) => DEP_KINDS.includes(k))) continue;
+      (users.get(e.to) || users.set(e.to, []).get(e.to)).push(e.from);
+      (uses.get(e.from) || uses.set(e.from, []).get(e.from)).push(e.to);
+    }
+    const walk = (start, next) => {
+      const seen = new Map([[start, 0]]);
+      const queue = [start];
+      while (queue.length) {
+        const cur = queue.shift();
+        for (const n of next.get(cur) || []) {
+          if (seen.has(n)) continue;
+          seen.set(n, seen.get(cur) + 1);
+          queue.push(n);
+        }
+      }
+      seen.delete(start);
+      return seen;
+    };
+    return { down: walk(addr, users), up: walk(addr, uses) };
+  }
+
   // ---------- graph ----------
 
   function renderGraph() {
@@ -467,11 +501,24 @@
       related.add(selected);
       for (const e of edges) if (e.from === selected || e.to === selected) { related.add(e.from); related.add(e.to); }
     }
+    let impact = null;
+    if (state.blast && layout.nodes.has(state.blast)) {
+      impact = blastRadius(state.blast);
+      related.add(state.blast);
+      for (const a of impact.down.keys()) related.add(a);
+      for (const a of impact.up.keys()) related.add(a);
+    }
     for (const e of edges) {
       const path = edgePath(e, layout, selected);
       if (path) edgeLayer.append(path);
     }
-    for (const [addr, n] of layout.nodes) nodeLayer.append(renderNode(n, addr === selected, selected && !related.has(addr)));
+    for (const [addr, n] of layout.nodes) {
+      const g = renderNode(n, addr === selected, (selected || impact) && !related.has(addr));
+      if (impact && impact.down.has(addr)) g.classList.add("impact-down");
+      if (impact && impact.up.has(addr)) g.classList.add("impact-up");
+      if (impact && addr === state.blast) g.classList.add("impact-origin");
+      nodeLayer.append(g);
+    }
     applyTransform();
   }
 
@@ -523,6 +570,7 @@
     if (r.ghost) classes.push("ghost");
     if (r.action && r.action !== "no-op") classes.push(`action-${r.action}`);
     if (st) classes.push(`phase-${st.phase}`);
+    if (r.drifted) classes.push("drifted");
     if (isSelected) classes.push("selected");
     if (state.search) classes.push(matchesSearch(r) ? "match" : "dim");
     else if (isDim) classes.push("dim");
@@ -785,8 +833,7 @@
 
   // ---------- timeline ----------
 
-  function renderTimeline() {
-    const view = $("timeline-view");
+  function renderTimeline(view) {
     view.replaceChildren();
     const run = state.run;
     if (!run) {
@@ -866,6 +913,250 @@
     return 3600;
   }
 
+  // ---------- runs: history, timeline, logs, plan vs apply ----------
+
+  function renderRuns() {
+    const view = $("runs-view");
+    view.replaceChildren();
+    const list = el("div", { class: "runs-list" }, el("div", { class: "runs-list-head", text: `Runs · ${state.runs.length}` }));
+    const runs = state.runs.slice().reverse();
+    if (!runs.length) list.append(el("p", { class: "muted small pad", text: "No runs yet. Pipe an apply into infraglass record and it appears here." }));
+    for (const r of runs) {
+      const active = state.run && state.run.id === r.id;
+      const secs = r.started && r.updated ? (Date.parse(r.updated) - Date.parse(r.started)) / 1000 : 0;
+      list.append(el("button", { type: "button", class: `run-row${active ? " active" : ""}`, onclick: () => { state.runChoice = r.id; refreshRuns(); } },
+        el("span", { class: `dot ${r.status}` }),
+        el("span", { class: "run-main" },
+          el("strong", { text: `${(r.operation || "run")} · ${statusTitle(r.status)}` }),
+          el("span", { class: "muted small", text: `${r.started ? new Date(r.started).toLocaleString() : r.id}${secs ? " · " + fmtDuration(secs) : ""}` })),
+        r.summary ? el("span", { class: "run-sum", text: `+${r.summary.add} ~${r.summary.change} −${r.summary.remove}` }) : ""));
+    }
+    if (runs.length) {
+      list.append(el("button", { type: "button", class: `run-row follow${state.runChoice === "latest" ? " active" : ""}`, onclick: () => { state.runChoice = "latest"; refreshRuns(); } }, el("span", { text: "Follow the latest run" })));
+    }
+    const main = el("div", { class: "runs-main" });
+    const tabs = el("div", { class: "tabs" }, ["timeline", "logs", "outcome"].map((t) =>
+      el("button", { type: "button", role: "tab", "aria-selected": String(state.runTab === t), text: { timeline: "Timeline", logs: "Logs", outcome: "Plan vs apply" }[t], onclick: () => { state.runTab = t; renderRuns(); } })));
+    const body = el("div", { class: "runs-body" });
+    main.append(tabs, body);
+    view.append(list, main);
+    if (state.runTab === "logs") renderLogViewer(body);
+    else if (state.runTab === "outcome") renderOutcome(body);
+    else renderTimeline(body);
+  }
+
+  function renderLogViewer(body) {
+    const run = state.run;
+    if (!run) { body.append(el("p", { class: "muted pad", text: "No run selected." })); return; }
+    const f = state.logFilter;
+    const addrs = [...new Set((run.log || []).map((l) => l.address).filter(Boolean))].sort();
+    const types = [...new Set((run.log || []).map((l) => l.type).filter(Boolean))].sort();
+    const q = el("input", { class: "filter", type: "search", placeholder: "Search the log", value: f.q, "aria-label": "Search the log" });
+    const sel = (key, label, options) => {
+      const s = el("select", { "aria-label": label, onchange: (ev) => { f[key] = ev.target.value; draw(); } },
+        el("option", { value: "", text: label }), options.map((o) => el("option", { value: o, text: o })));
+      s.value = f[key];
+      return s;
+    };
+    const lines = el("div", { class: "log-table" });
+    const count = el("span", { class: "muted small" });
+    const visible = () => (run.log || []).filter((l) =>
+      (!f.level || l.level === f.level) && (!f.type || l.type === f.type) && (!f.address || l.address === f.address) &&
+      (!f.q || l.text.toLowerCase().includes(f.q.toLowerCase())));
+    const draw = () => {
+      const rows = visible();
+      count.textContent = `${rows.length} of ${(run.log || []).length} lines`;
+      lines.replaceChildren(...rows.map((l) => el("div", { class: `log-row ${l.level || ""}` },
+        el("span", { class: "log-time", text: l.time ? new Date(l.time).toLocaleTimeString() : "" }),
+        el("span", { class: `pill ${l.level === "error" ? "errored" : l.level === "warn" ? "update" : "no-op"}`, text: l.level || "info" }),
+        l.address ? el("button", { type: "button", class: "linkish", text: l.address, title: "Show this resource", onclick: () => { select(l.address); setView("graph"); } }) : el("span"),
+        el("span", { class: "log-text", text: l.text }))));
+      for (const d of run.diagnostics || []) {
+        if (f.level && f.level !== (d.severity === "error" ? "error" : "warn")) continue;
+        lines.append(el("div", { class: `log-row ${d.severity === "error" ? "error" : "warn"}` }, el("span", { class: "log-time" }),
+          el("span", { class: `pill ${d.severity === "error" ? "errored" : "update"}`, text: d.severity }),
+          d.address ? el("button", { type: "button", class: "linkish", text: d.address, onclick: () => { select(d.address); setView("graph"); } }) : el("span"),
+          el("span", { class: "log-text", text: `${d.summary}${d.detail ? "\n" + d.detail : ""}` })));
+      }
+    };
+    q.addEventListener("input", () => { f.q = q.value; draw(); });
+    const copy = el("button", { type: "button", class: "btn", text: "Copy", onclick: async () => {
+      try { await navigator.clipboard.writeText(visible().map((l) => `${l.time || ""} ${l.level || ""} ${l.text}`).join("\n")); toast("Log lines copied"); } catch { toast("Couldn't copy", "failed"); }
+    } });
+    const download = el("button", { type: "button", class: "btn", text: "Download", title: "The lines shown, already redacted", onclick: () => {
+      const blob = new Blob([visible().map((l) => `${l.time || ""}\t${l.level || ""}\t${l.address || ""}\t${l.text}`).join("\n") + "\n"], { type: "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = el("a", { href: url, download: `${run.id.replace(/[^\w.-]+/g, "-")}.log` });
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } });
+    body.append(el("div", { class: "log-tools" }, q,
+      sel("level", "Any level", ["info", "warn", "error"]), sel("type", "Any event", types), sel("address", "Any resource", addrs), count, copy, download));
+    if (run.output_omitted) body.append(el("p", { class: "muted small pad", text: "Provisioner output and diagnostic details were left out of this report." }));
+    body.append(lines);
+    draw();
+  }
+
+  function renderOutcome(body) {
+    const run = state.run;
+    if (!run || !state.snap || state.snap.source !== "plan") {
+      body.append(el("div", { class: "empty-card inline" }, el("h3", { text: "Plan vs apply" }),
+        el("p", { class: "muted", text: "Open a saved plan (serve --plan-file, or export --plan-file with --run) and record its apply to see, for every planned change, whether it was applied, failed or never attempted." })));
+      return;
+    }
+    const rows = [];
+    const planned = state.snap.resources.filter((r) => ["create", "update", "replace", "delete", "forget"].includes(r.action));
+    const counts = { applied: 0, failed: 0, "in-progress": 0, "not-attempted": 0, unplanned: 0 };
+    for (const r of planned) {
+      const st = run.resources[r.address];
+      let result = "not-attempted";
+      if (st && st.phase === "complete") result = "applied";
+      else if (st && st.phase === "errored") result = "failed";
+      else if ((st && st.started) || run.status === "running") result = "in-progress";
+      counts[result]++;
+      rows.push([r.address, r.action, result, st ? st.elapsed_seconds : 0, st && st.errors ? st.errors[0] : ""]);
+    }
+    for (const addr of run.order || []) {
+      const st = run.resources[addr];
+      if (planned.some((r) => r.address === addr) || !st || !st.started) continue;
+      counts.unplanned++;
+      rows.push([addr, "", "unplanned", st.elapsed_seconds, ""]);
+    }
+    body.append(el("div", { class: "outcome-sum" },
+      Object.entries(counts).filter(([, n]) => n).map(([k, n]) => el("span", { class: `pill ${k === "applied" ? "complete" : k === "failed" ? "errored" : k === "unplanned" ? "update" : "pending"}`, text: `${n} ${k}` }))));
+    body.append(el("table", { class: "grid" }, el("thead", null, el("tr", null, ["Resource", "Planned", "Result", "Took", "Error"].map((h) => el("th", { text: h })))),
+      el("tbody", null, rows.map(([addr, action, result, secs, err]) => el("tr", { onclick: () => select(addr) },
+        el("td", { class: "addr", text: addr }), el("td", null, action ? el("span", { class: `pill ${action}`, text: action }) : ""),
+        el("td", null, el("span", { class: `pill ${result === "applied" ? "complete" : result === "failed" ? "errored" : "pending"}`, text: result })),
+        el("td", { text: secs ? fmtDuration(secs) : "" }), el("td", { text: err || "" }))))));
+  }
+
+  // ---------- explorers ----------
+
+  function renderExplore() {
+    const view = $("explore-view");
+    view.replaceChildren();
+    const ins = (state.snap && state.snap.insights) || {};
+    const tabs = [["network", "Network"], ["iam", "Identity and access"], ["dynamodb", "DynamoDB"]];
+    view.append(el("div", { class: "tabs explore-tabs" }, tabs.map(([k, label]) =>
+      el("button", { type: "button", role: "tab", "aria-selected": String(state.exploreTab === k), text: label, onclick: () => { state.exploreTab = k; renderExplore(); } }))));
+    const body = el("div", { class: "explore-body" });
+    view.append(body);
+    const none = (what) => body.append(el("div", { class: "empty-card inline" }, el("h3", { text: `No ${what} in this ${state.snap ? state.snap.source : "snapshot"}` }),
+      el("p", { class: "muted", text: "The explorers read AWS resources from Terraform state or plans. Try infraglass demo to see them with a sample stack." })));
+    if (state.exploreTab === "network") { if (ins.network) networkView(body, ins.network); else none("VPCs or security groups"); }
+    if (state.exploreTab === "iam") { if (ins.iam) iamView(body, ins.iam); else none("IAM roles or resource policies"); }
+    if (state.exploreTab === "dynamodb") { if ((ins.dynamodb || []).length) dynamoView(body, ins.dynamodb); else none("DynamoDB tables"); }
+  }
+
+  function addrLink(addr, label) {
+    const r = findResource(addr);
+    return el("button", { type: "button", class: "chip-link", title: addr, onclick: () => select(addr) },
+      r ? iconBadge(categoryOf(r), "side-icon") : "", el("span", { text: label || addr }));
+  }
+
+  function badge(text, cls) { return el("span", { class: `pill ${cls || "no-op"}`, text }); }
+
+  function findingList(fs) {
+    return (fs || []).length ? el("div", null, fs.map((f) => el("div", { class: "finding" }, badge(f.severity, f.severity), el("span", { text: f.message })))) : "";
+  }
+
+  function networkView(body, n) {
+    for (const vpc of n.vpcs) {
+      const card = el("section", { class: "xcard" },
+        el("div", { class: "xcard-head" }, addrLink(vpc.address, `VPC ${vpc.name || vpc.id || vpc.address}`), el("span", { class: "muted", text: vpc.cidr || "" }),
+          el("span", { class: "spacer" }), ...vpc.gateways.map((g) => el("span", { class: "gw" }, badge(g.kind, g.kind === "internet" ? "create" : "read"), addrLink(g.address, g.address.split(".").pop())))));
+      const grid = el("div", { class: "subnets" });
+      for (const sn of vpc.subnets) {
+        grid.append(el("div", { class: `subnet ${sn.public ? "public" : "private"}` },
+          el("div", { class: "subnet-head" }, badge(sn.public ? "public" : "private", sn.public ? "update" : "complete"), addrLink(sn.address, sn.name || sn.address), el("span", { class: "muted small", text: `${sn.cidr || ""} · ${sn.zone || ""}` })),
+          el("p", { class: "muted small", text: sn.reason }),
+          el("div", { class: "placed" }, sn.resources.length ? sn.resources.map((a) => addrLink(a)) : el("span", { class: "muted small", text: "Nothing placed here" }))));
+      }
+      card.append(grid);
+      if (vpc.route_tables.length) {
+        card.append(el("div", { class: "section-title", text: "Route tables" }), el("table", { class: "grid compact" },
+          el("thead", null, el("tr", null, ["Route table", "Destination", "Target", "Subnets"].map((h) => el("th", { text: h })))),
+          el("tbody", null, vpc.route_tables.flatMap((rt) => (rt.routes.length ? rt.routes : [{}]).map((r, i) => el("tr", null,
+            el("td", null, i === 0 ? addrLink(rt.address, rt.address.split(".").pop() + (rt.main ? " (main)" : "")) : ""),
+            el("td", { text: r.destination || "" }),
+            el("td", null, r.target_address ? addrLink(r.target_address, `${r.target_kind} ${r.target}`) : el("span", { text: r.target ? `${r.target_kind} ${r.target}` : "" })),
+            el("td", { text: i === 0 ? String(rt.subnets.length) : "" })))))));
+      }
+      body.append(card);
+    }
+    if (n.security_groups.length) {
+      body.append(el("section", { class: "xcard" }, el("div", { class: "xcard-head" }, el("strong", { text: `Security groups · ${n.security_groups.length}` })),
+        el("table", { class: "grid compact" }, el("thead", null, el("tr", null, ["Group", "Inbound", "Used by", "Findings"].map((h) => el("th", { text: h })))),
+          el("tbody", null, n.security_groups.map((sg) => el("tr", null,
+            el("td", null, addrLink(sg.address, sg.name || sg.address)),
+            el("td", null, sg.ingress.length ? sg.ingress.map((r) => el("div", { class: "rule", text: `${r.protocol} ${r.ports} ← ${r.sources.join(", ") || "—"}` })) : el("span", { class: "muted", text: "none" })),
+            el("td", null, sg.used_by.length ? sg.used_by.map((a) => addrLink(a)) : el("span", { class: "muted", text: "unused" })),
+            el("td", null, findingList(sg.findings))))))));
+    }
+  }
+
+  function iamView(body, iam) {
+    body.append(el("div", { class: "note" }, el("strong", { text: "Observed, not effective. " }), iam.not_evaluated.join(" ")));
+    const roles = el("section", { class: "xcard" }, el("div", { class: "xcard-head" }, el("strong", { text: `Roles · ${iam.roles.length}` })));
+    for (const role of iam.roles) {
+      const d = el("details", { class: "role", open: iam.roles.length <= 4 });
+      const worst = (role.findings || [])[0];
+      d.append(el("summary", null, addrLink(role.address, role.name || role.address),
+        el("span", { class: "muted small", text: ` trusted by ${role.trusted_by.map((p) => p.value).join(", ") || "nobody in state"}` }),
+        el("span", { class: "spacer" }), worst ? badge(worst.severity, worst.severity) : "",
+        badge(`reaches ${role.can_access.length}`, "read"), badge(`used by ${role.used_by.length}`, "no-op")));
+      const kv = (k, v) => el("div", { class: "kv" }, el("span", { class: "k", text: k }), el("div", null, v));
+      d.append(kv("Can be assumed by", role.trusted_by.length ? role.trusted_by.map((p) => p.address ? addrLink(p.address, `${p.kind}: ${p.value}`) : el("span", { class: "chip", text: `${p.kind}: ${p.value}` })) : el("span", { class: "muted", text: "no trust policy in state" })));
+      d.append(kv("Policies", role.policies.map((p) => el("div", { class: "policy-line" }, badge(p.kind, p.evaluated ? "complete" : "update"),
+        p.address ? addrLink(p.address) : "", p.arn ? el("code", { text: p.arn }) : "", p.note ? el("span", { class: "muted small", text: ` ${p.note}` }) : ""))));
+      d.append(kv("Runs as this role", role.used_by.length ? role.used_by.map((a) => addrLink(a)) : el("span", { class: "muted", text: "nothing in this state" })));
+      d.append(kv("Can access", role.can_access.length ? role.can_access.map((a) => el("div", null, addrLink(a.address), el("span", { class: "muted small", text: ` ${a.actions} · ${a.via}` }))) : el("span", { class: "muted", text: "nothing named by evaluated policies" })));
+      if ((role.findings || []).length) d.append(kv("Findings", findingList(role.findings)));
+      if ((role.not_evaluated || []).length) d.append(kv("Not evaluated", el("ul", null, role.not_evaluated.map((n) => el("li", { text: n })))));
+      roles.append(d);
+    }
+    body.append(roles);
+    if (iam.resource_policies.length) {
+      body.append(el("section", { class: "xcard" }, el("div", { class: "xcard-head" }, el("strong", { text: `Resource policies · ${iam.resource_policies.length}` })),
+        el("table", { class: "grid compact" }, el("thead", null, el("tr", null, ["Resource", "Who can access", "Findings"].map((h) => el("th", { text: h })))),
+          el("tbody", null, iam.resource_policies.map((rp) => el("tr", null,
+            el("td", null, addrLink(rp.address), rp.public ? badge("public", "high") : ""),
+            el("td", null, rp.principals.map((p) => p.address ? addrLink(p.address, `${p.kind}: ${p.value}`) : el("span", { class: "chip", text: `${p.kind}: ${p.value}` }))),
+            el("td", null, findingList(rp.findings))))))));
+    }
+  }
+
+  function dynamoView(body, tables) {
+    body.append(el("div", { class: "note" }, el("strong", { text: "From configuration only. " }),
+      "Infraglass reads table definitions and who can use them from the state; it never reads table contents. A read-only, opt-in sample viewer is on the roadmap."));
+    for (const t of tables) {
+      const key = (k) => (k ? `${k.name}${k.type ? " (" + k.type + ")" : ""}` : "—");
+      const flags = [
+        [t.billing_mode || "billing ?", "no-op"], [t.encryption, "complete"], [t.point_in_time_recovery ? "PITR on" : "PITR off", t.point_in_time_recovery ? "complete" : "update"],
+        [t.deletion_protection ? "deletion protection" : "no deletion protection", t.deletion_protection ? "complete" : "update"],
+        t.ttl_attribute ? [`TTL ${t.ttl_attribute}`, "read"] : null, t.stream ? [`stream ${t.stream.view_type}`, "read"] : null,
+      ].filter(Boolean);
+      const card = el("section", { class: "xcard" },
+        el("div", { class: "xcard-head" }, addrLink(t.address, t.name || t.address), el("span", { class: "spacer" }), flags.map(([f, c]) => badge(f, c))),
+        el("div", { class: "keys" }, el("div", null, el("span", { class: "k", text: "Partition key" }), el("strong", { text: key(t.hash_key) })),
+          el("div", null, el("span", { class: "k", text: "Sort key" }), el("strong", { text: key(t.range_key) }))));
+      const idx = [...t.global_secondary_indexes.map((i) => ["GSI", i]), ...t.local_secondary_indexes.map((i) => ["LSI", i])];
+      if (idx.length) {
+        card.append(el("div", { class: "section-title", text: `Indexes · ${idx.length}` }), el("table", { class: "grid compact" },
+          el("thead", null, el("tr", null, ["Index", "Kind", "Partition key", "Sort key", "Projection"].map((h) => el("th", { text: h })))),
+          el("tbody", null, idx.map(([kind, i]) => el("tr", null, el("td", { text: i.name }), el("td", { text: kind }), el("td", { text: key(i.hash_key) }), el("td", { text: key(i.range_key) }),
+            el("td", { text: i.projection + ((i.non_key_attributes || []).length ? ` (${i.non_key_attributes.join(", ")})` : "") }))))));
+      }
+      const accessList = (title, list) => el("div", null, el("div", { class: "section-title", text: `${title} · ${list.length}` }),
+        list.length ? list.map((a) => el("div", { class: "policy-line" }, addrLink(a.address), el("span", { class: "muted small", text: ` ${a.actions.map((x) => x.replace("dynamodb:", "")).join(", ")} · on ${a.scope}` }))) : el("p", { class: "muted small", text: "None found in evaluated policies." }));
+      card.append(el("div", { class: "two-col" }, accessList("Can read", t.readers), accessList("Can write", t.writers)));
+      if (t.stream) card.append(el("div", { class: "section-title", text: "Stream consumers" }), el("div", { class: "placed" }, t.stream.consumers.length ? t.stream.consumers.map((c) => el("span", { class: "chip", text: c })) : el("span", { class: "muted small", text: "None in state" })));
+      card.append(el("div", { class: "section-title", text: `Referenced by · ${t.references.length}` }), el("div", { class: "placed" }, t.references.map((a) => addrLink(a))));
+      if ((t.findings || []).length) card.append(el("div", { class: "section-title", text: "Findings" }), findingList(t.findings));
+      body.append(card);
+    }
+  }
+
   // ---------- sidebar ----------
 
   function renderSidebar() {
@@ -879,6 +1170,20 @@
     side.append(card("Overview", null, el("div", { class: "stats" },
       stat(sum.resources, "resources"), stat(sum.data_sources, "data sources"),
       stat(sum.modules, sum.modules === 1 ? "module" : "modules"), stat(s.edges.length, "links"))));
+    const risks = s.risks || [];
+    const badChecks = (s.checks || []).filter((c) => c.status !== "pass");
+    if (risks.length || (s.drift || []).length || badChecks.length) {
+      const rc = card("Review first", el("span", { class: "muted", text: `${risks.length}` }));
+      for (const r of risks.slice(0, 8)) {
+        rc.append(sideRow({
+          cls: "finding-row", onClick: () => { if (r.address && findResource(r.address)) select(r.address); },
+          lead: el("span", { class: "dotmark" }), leadColor: `var(--${r.severity})`,
+          name: [el("span", { text: r.message }), r.address ? el("span", { class: "addr", text: r.address }) : ""],
+        }));
+      }
+      if (risks.length > 8) rc.append(el("p", { class: "muted small", text: `…and ${risks.length - 8} more` }));
+      side.append(rc);
+    }
 
     if (s.source === "plan") {
       const counts = ACTION_ORDER.map((a) => [a, resources.filter((r) => (r.action || "no-op") === a).length]).filter(([, n]) => n);
@@ -983,7 +1288,7 @@
     if (state.onlyFindings) chips.push(chip("Only risky resources", () => { state.onlyFindings = false; render(); }));
     if (chips.length > 1) chips.push(el("span", { class: "fchip clear", text: "Clear all", onclick: clearFilters }));
     bar.append(...chips);
-    bar.hidden = !chips.length || state.view === "timeline";
+    bar.hidden = !chips.length || state.view === "runs" || state.view === "explore";
   }
 
   function clearFilters() {
@@ -1062,6 +1367,19 @@
       out.push(el("p", null, el("a", { class: "external", href: `/console?address=${encodeURIComponent(r.address)}`, target: "_blank", rel: "noopener noreferrer", text: "Open in the AWS console ↗" })));
     }
     if ((r.changes || []).length) out.push(...changesSection(r));
+    out.push(...blastSection(r));
+    const drift = (state.snap.drift || []).find((d) => d.address === r.address);
+    if (drift) {
+      out.push(el("div", { class: "section-title", text: `Changed outside Terraform · ${drift.changes ? drift.changes.length : 0}` }));
+      out.push(el("p", { class: "muted small", text: "Terraform found these differences while refreshing. Applying this plan will put the resource back as configured." }));
+      if ((drift.changes || []).length) out.push(...changesSection({ changes: drift.changes }).slice(1));
+    }
+    const checks = (state.snap.checks || []).filter((c) => c.address === r.address);
+    for (const c of checks) {
+      out.push(el("div", { class: "section-title", text: "Conditions" }));
+      out.push(el("div", { class: "finding" }, el("span", { class: `pill ${c.status === "pass" ? "complete" : c.status === "unknown" ? "low" : "high"}`, text: c.status }),
+        el("span", { text: (c.problems || []).join("; ") || "All preconditions and postconditions hold." })));
+    }
     const groups = [
       ["Depends on", (e) => e.from === r.address && edgeClass(e) !== "grants", (e) => e.to],
       ["Used by", (e) => e.to === r.address && edgeClass(e) !== "grants", (e) => e.from],
@@ -1078,6 +1396,30 @@
           target ? iconBadge(categoryOf(target), "side-icon") : "",
           el("button", { type: "button", class: "linkish", text: other(e), onclick: () => select(other(e)) }),
           el("span", { class: "kind", text: e.label || e.kinds.join(", ").replace("_", " ") }));
+      })));
+    }
+    return out;
+  }
+
+  function blastSection(r) {
+    if (r.ghost || !state.snap) return [];
+    const { down, up } = blastRadius(r.address);
+    const direct = [...down.entries()].filter(([, d]) => d === 1).length;
+    const title = down.size ? `Blast radius · ${down.size} depend on it (${direct} directly)` : "Blast radius · nothing depends on it";
+    const out = [el("div", { class: "section-title", text: title })];
+    const active = state.blast === r.address;
+    out.push(el("p", { class: "muted small" },
+      down.size ? `Changing or deleting ${r.type} can affect these resources. ` : "",
+      up.size ? `It depends on ${up.size} resource${up.size === 1 ? "" : "s"}. ` : "",
+      el("button", { type: "button", class: "btn", text: active ? "Clear highlight" : "Show on graph", onclick: () => { state.blast = active ? null : r.address; if (state.view !== "graph") setView("graph"); else render(); } })));
+    const list = [...down.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).slice(0, 25);
+    if (list.length) {
+      out.push(el("ul", { class: "links" }, list.map(([addr, depth]) => {
+        const target = findResource(addr);
+        return el("li", null, target ? iconBadge(categoryOf(target), "side-icon") : "",
+          el("button", { type: "button", class: "linkish", text: addr, onclick: () => select(addr) }),
+          el("span", { class: "kind", text: depth === 1 ? "direct" : `${depth} steps away` }),
+          target && target.action && target.action !== "no-op" ? el("span", { class: `pill ${target.action}`, text: target.action }) : "");
       })));
     }
     return out;
@@ -1384,8 +1726,10 @@
       if (state.autoFit) fit();
     } else if (state.view === "table") {
       renderTable();
+    } else if (state.view === "explore") {
+      renderExplore();
     } else {
-      renderTimeline();
+      renderRuns();
     }
     renderPanel();
     renderLive();
@@ -1426,7 +1770,7 @@
       const data = await api("/api/runs");
       state.runs = data.runs || [];
       noteRunChanges(state.runs);
-      if (!state.runs.length) { state.run = null; renderLive(); if (state.view === "timeline") renderTimeline(); return; }
+      if (!state.runs.length) { state.run = null; renderLive(); if (state.view === "runs") renderRuns(); return; }
       const id = state.runChoice === "latest" ? "latest" : state.runChoice;
       const before = state.run ? state.run.status : null;
       state.run = await api(`/api/runs/${encodeURIComponent(id)}`);
@@ -1435,7 +1779,7 @@
         await loadSnapshot(true);
         return;
       }
-      if (state.view === "graph") { renderGraph(); renderMinimap(); } else if (state.view === "table") renderTable(); else renderTimeline();
+      if (state.view === "graph") { renderGraph(); renderMinimap(); } else if (state.view === "table") renderTable(); else if (state.view === "runs" && !document.activeElement.closest(".log-tools")) renderRuns();
       renderPanel();
       renderLive();
     } catch (err) {
@@ -1464,7 +1808,8 @@
     for (const b of document.querySelectorAll(".seg button")) b.setAttribute("aria-pressed", String(b.dataset.view === view));
     $("graph-view").hidden = view !== "graph";
     $("table-view").hidden = view !== "table";
-    $("timeline-view").hidden = view !== "timeline";
+    $("explore-view").hidden = view !== "explore";
+    $("runs-view").hidden = view !== "runs";
     $("export").disabled = view !== "graph";
     if (draw) { state.autoFit = true; render(); }
   }
@@ -1564,7 +1909,7 @@
       if (ev.target.matches("input, select, textarea")) return;
       const keys = {
         "/": () => search.focus(), "?": () => openHelp(true), Escape: () => select(null),
-        f: () => fit(), g: () => setView("graph"), t: () => setView("table"), l: () => setView("timeline"),
+        f: () => fit(), g: () => setView("graph"), t: () => setView("table"), l: () => setView("runs"), e: () => setView("explore"),
         "[": () => toggleSidebar(), "+": () => zoomCentre(1.25), "=": () => zoomCentre(1.25), "-": () => zoomCentre(0.8),
         r: () => { if (state.info && state.info.reloadable) loadSnapshot(true); },
       };
