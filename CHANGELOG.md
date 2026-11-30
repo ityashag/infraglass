@@ -22,6 +22,8 @@ Found by running Infraglass on the official terraform-aws-modules examples (docs
 - The CI summary listed every gate checked under "Gates failed"; the report now has a `failed`
   list.
 - Graph names lost their index when shortened, and zooming was slow with a trackpad pinch.
+- Edges into a node all ended at one point, so arrowheads stacked and a highlighted link's
+  arrow could be covered by another; arrowheads also grew with line thickness.
 
 ### Added
 
