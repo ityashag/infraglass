@@ -615,6 +615,40 @@
       svg("path", { d: "M0,0 L10,5 L0,10 z", class: cls }));
   }
 
+  // patchGraph brings every drawn node up to date with the run, keeping the elements themselves.
+  // It returns false when the graph needs a full render: nothing drawn yet, a different set of
+  // resources (a placeholder appeared, say), or the blast-radius view.
+  function patchGraph() {
+    const layout = state.layout;
+    const nodeLayer = $("graph").querySelector("#viewport > .nodes");
+    if (!layout || !nodeLayer || state.blast) return false;
+    const resources = visibleResources();
+    if (resources.length !== layout.nodes.size || resources.some((r) => !layout.nodes.has(r.address))) return false;
+    const selected = state.selected && layout.nodes.has(state.selected) ? state.selected : null;
+    for (const g of nodeLayer.children) {
+      const n = layout.nodes.get(g.dataset.address);
+      if (!n) return false;
+      morph(g, renderNode(n, g.dataset.address === selected, g.classList.contains("dim")));
+    }
+    return true;
+  }
+
+  // morph makes element a match fresh, touching only the attributes and children that differ.
+  function morph(a, b) {
+    if (a.isEqualNode(b)) return;
+    for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+    for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+    const ak = [...a.childNodes], bk = [...b.childNodes];
+    if (ak.length !== bk.length || ak.some((c, i) => c.nodeName !== bk[i].nodeName)) {
+      a.replaceChildren(...bk);
+      return;
+    }
+    ak.forEach((c, i) => {
+      if (c.nodeType === 1) morph(c, bk[i]);
+      else if (c.textContent !== bk[i].textContent) c.textContent = bk[i].textContent;
+    });
+  }
+
   function renderNode(n, isSelected, isDim) {
     const r = n.r;
     const st = liveStatus(r.address);
@@ -1423,7 +1457,11 @@
       b.replaceChildren(label, n ? el("span", { class: `count${b.dataset.tab === "access" && worstFinding(r) === "high" ? " high" : ""}`, text: n }) : "");
     }
     const body = $("panel-body");
+    // Keep the reader's place when the panel refreshes during a run.
+    const scroll = body.scrollTop, sameResource = body.dataset.address === r.address;
+    body.dataset.address = r.address;
     body.replaceChildren();
+    if (sameResource) requestAnimationFrame(() => { body.scrollTop = scroll; });
     const tabContent = { overview, attributes, access, activity }[state.tab] || overview;
     body.append(...tabContent(r));
   }
@@ -1874,7 +1912,9 @@
         await loadSnapshot(true);
         return;
       }
-      if (state.view === "graph") { renderGraph(); renderMinimap(); } else if (state.view === "table") renderTable(); else if (state.view === "runs" && !document.activeElement.closest(".log-tools")) renderRuns();
+      // A run's progress only changes nodes' status: update them in place, so hover, highlights,
+      // tooltips and the "applying" animation carry on instead of restarting every step.
+      if (state.view === "graph") { if (!patchGraph()) renderGraph(); renderMinimap(); } else if (state.view === "table") renderTable(); else if (state.view === "runs" && !document.activeElement.closest(".log-tools")) renderRuns();
       renderPanel();
       renderLive();
     } catch (err) {
