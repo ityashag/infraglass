@@ -42,31 +42,6 @@ type Event struct {
 	Line []byte
 }
 
-// Replay feeds a simulated `terraform apply -json` of the sample into w, in dependency order,
-// then waits and starts again, until ctx is done (it then returns ctx.Err()). speed scales
-// every delay (1 is real time).
-func Replay(ctx context.Context, w *live.Watcher, speed float64) error {
-	if speed <= 0 {
-		speed = 1
-	}
-	for {
-		start := time.Now()
-		events, err := Script(start)
-		if err != nil {
-			return err
-		}
-		for _, e := range events {
-			if !sleep(ctx, time.Until(start.Add(scaled(e.At, speed)))) {
-				return ctx.Err()
-			}
-			w.Feed(StreamName, e.Line)
-		}
-		if !sleep(ctx, scaled(12*time.Second, speed)) {
-			return ctx.Err()
-		}
-	}
-}
-
 // Frames plays the script into a run and records it after each moment something happened, for
 // a static page to play back. Each frame keeps the last logLines log lines.
 func Frames(start time.Time, logLines int) ([]live.Frame, error) {
@@ -215,20 +190,5 @@ func durationOf(typ string) time.Duration {
 		return 2 * time.Second
 	default:
 		return 1200 * time.Millisecond
-	}
-}
-
-func scaled(d time.Duration, speed float64) time.Duration {
-	return time.Duration(float64(d) / speed)
-}
-
-func sleep(ctx context.Context, d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
 	}
 }

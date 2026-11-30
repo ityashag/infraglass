@@ -11,7 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +45,15 @@ type Config struct {
 	Token   string   // generated when empty
 	Hosts   []string // extra Host names to accept, besides loopback
 	Logger  *slog.Logger
+	// Static, when set, serves a page that plays its own data instead of the live viewer: the
+	// demo, exactly as the hosted one runs. The page's data is at /data.json.
+	Static *Static
+}
+
+// Static is a self-playing page and the data it loads.
+type Static struct {
+	Page []byte
+	Data []byte
 }
 
 // Server is the HTTP handler and the snapshot cache behind it.
@@ -82,13 +91,15 @@ func New(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// NewToken returns a random URL-safe token.
+// NewToken returns a random token of 48 hex digits (192 bits). Letters and digits only: chat
+// apps, Markdown and some terminals drop a trailing "_" or "-" when they turn a URL into a link,
+// which would break the link the viewer prints.
 func NewToken() (string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
+	return hex.EncodeToString(b), nil
 }
 
 // Token is the session token the first page load must carry.
@@ -132,6 +143,7 @@ func (s *Server) current() (*inventory.Snapshot, string) {
 func (s *Server) routes() {
 	s.mux.HandleFunc("/{$}", s.handleIndex)
 	s.mux.Handle("/assets/", http.StripPrefix("/assets/", http.FileServerFS(s.cfg.Assets)))
+	s.mux.HandleFunc("/data.json", s.handleStaticData)
 	s.mux.HandleFunc("/api/info", s.handleInfo)
 	s.mux.HandleFunc("/api/snapshot", s.handleSnapshot)
 	s.mux.HandleFunc("/api/runs", s.handleRuns)
@@ -229,6 +241,12 @@ func (s *Server) tokenMatches(v string) bool {
 }
 
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Static != nil {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(s.cfg.Static.Page)
+		return
+	}
 	data, err := fs.ReadFile(s.cfg.Assets, "index.html")
 	if err != nil {
 		http.Error(w, "page missing from this build", http.StatusInternalServerError)
@@ -237,6 +255,16 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(data)
+}
+
+func (s *Server) handleStaticData(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Static == nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(s.cfg.Static.Data)
 }
 
 type info struct {

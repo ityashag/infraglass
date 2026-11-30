@@ -217,3 +217,26 @@ func TestOwnAccountDelegationIsNotFlaggedButAnotherAccountIs(t *testing.T) {
 		t.Errorf("a statement that also names another account wasn't flagged")
 	}
 }
+
+func TestDescribeAndListOnEveryResourceAreNotFlaggedButGetIs(t *testing.T) {
+	stmt := func(actions ...string) Document {
+		return Document{Kind: "identity", Statements: []Statement{{Effect: "Allow", Actions: actions, Resources: []string{"*"}}}}
+	}
+	has := func(fs []Finding, rule string) bool {
+		for _, f := range fs {
+			if f.Rule == rule {
+				return true
+			}
+		}
+		return false
+	}
+	if has(Analyze(stmt("ec2:Describe*", "s3:ListAllMyBuckets")), "all-resources") {
+		t.Errorf("Describe and List on * were flagged; AWS only allows them there")
+	}
+	if !has(Analyze(stmt("s3:GetObject")), "all-resources") {
+		t.Errorf("s3:GetObject on * wasn't flagged")
+	}
+	if !has(Analyze(stmt("ec2:DescribeInstances", "ec2:TerminateInstances")), "all-resources") {
+		t.Errorf("a write mixed with describes on * wasn't flagged")
+	}
+}

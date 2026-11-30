@@ -72,12 +72,7 @@ func (b *builder) attrTargets(idx *configIndex, path string, src *Resource, refs
 	// Terraform also lists every shorter form of a reference (module.net for
 	// module.net.subnet_ids, aws_subnet.a for aws_subnet.a[0]); the shorter ones would match
 	// too much, so only the longest of each is kept. Indexed references go first.
-	var sorted []string
-	for _, r := range refs {
-		if !hasLonger(r, refs) {
-			sorted = append(sorted, r)
-		}
-	}
+	sorted := mostSpecific(refs)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return strings.Contains(sorted[i], "[") && !strings.Contains(sorted[j], "[")
 	})
@@ -95,7 +90,7 @@ func (b *builder) attrTargets(idx *configIndex, path string, src *Resource, refs
 			if exact[t] {
 				continue
 			}
-			instances := b.byConfig[t]
+			instances := sameModuleInstance(b.byConfig[t], src)
 			switch {
 			case key != "":
 				if pick := withKey(instances, key); pick != nil {
@@ -126,6 +121,34 @@ func (b *builder) attrTargets(idx *configIndex, path string, src *Resource, refs
 	}
 	sort.Strings(out)
 	return out
+}
+
+// mostSpecific drops the shorter forms Terraform lists next to a reference (module.net next to
+// module.net.vpc_id), which would otherwise match every resource in the module.
+func mostSpecific(refs []string) []string {
+	var out []string
+	for _, r := range refs {
+		if !hasLonger(r, refs) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// sameModuleInstance narrows instances to those in src's own module instance, when there are
+// any: inside module.roles["admin"], aws_iam_role.this[0] means that module's role, not the
+// one in module.roles["readonly"].
+func sameModuleInstance(instances []*Resource, src *Resource) []*Resource {
+	var same []*Resource
+	for _, in := range instances {
+		if in.Module == src.Module {
+			same = append(same, in)
+		}
+	}
+	if len(same) > 0 {
+		return same
+	}
+	return instances
 }
 
 // hasLonger reports whether another reference extends ref with an attribute or an index.

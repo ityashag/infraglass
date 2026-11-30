@@ -90,6 +90,7 @@ func (b *builder) linkConfiguration(root *tfjson.ConfigModule) {
 			refs := expressionRefs(cr.Expressions)
 			refs = append(refs, exprRefs(cr.CountExpression)...)
 			refs = append(refs, exprRefs(cr.ForEachExpression)...)
+			refs = mostSpecific(refs)
 			targets := map[string]bool{}
 			for _, ref := range refs {
 				for _, t := range idx.resolve(path, ref, 0) {
@@ -143,7 +144,7 @@ func (c *configIndex) resolve(path, ref string, depth int) []string {
 		}
 		parent := parentModule(path)
 		var out []string
-		for _, r := range exprRefs(call.Expressions[segs[1]]) {
+		for _, r := range mostSpecific(exprRefs(call.Expressions[segs[1]])) {
 			out = append(out, c.resolve(parent, r, depth+1)...)
 		}
 		return out
@@ -169,7 +170,7 @@ func (c *configIndex) resolve(path, ref string, depth int) []string {
 			return nil
 		}
 		var res []string
-		for _, r := range exprRefs(out.Expression) {
+		for _, r := range mostSpecific(exprRefs(out.Expression)) {
 			res = append(res, c.resolve(child, r, depth+1)...)
 		}
 		return res
@@ -615,8 +616,10 @@ func accountOf(values map[string]any) string {
 
 // homeAccount is the account the configuration runs in, from an aws_caller_identity data
 // source, for resources whose own ARN isn't known yet (in a plan, before they exist).
-func (b *builder) homeAccount() string {
-	for _, r := range b.snap.Resources {
+func (b *builder) homeAccount() string { return homeAccountOf(b.snap) }
+
+func homeAccountOf(s *Snapshot) string {
+	for _, r := range s.Resources {
 		if r.Mode == "data" && r.Type == "aws_caller_identity" {
 			if id := str(r.raw, "account_id"); len(id) == 12 {
 				return id

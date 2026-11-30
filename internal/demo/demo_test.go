@@ -89,24 +89,24 @@ func TestFramesEndWithEveryResourceComplete(t *testing.T) {
 	}
 }
 
-func TestReplayFeedsTheWatcher(t *testing.T) {
-	w := live.NewWatcher("", time.Millisecond, nil)
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	w.OnChange(func() {
-		if run := w.Latest(); run != nil && run.Status == live.StatusSucceeded {
-			select {
-			case <-done:
-			default:
-				close(done)
-			}
-		}
-	})
-	go func() { _ = Replay(ctx, w, 400) }()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the replay didn't finish a run")
+func TestPayloadPlaysFasterWithSpeed(t *testing.T) {
+	now := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	normal, err := Payload("test", now, 1)
+	if err != nil {
+		t.Fatal(err)
 	}
-	cancel()
+	fast, err := Payload("test", now, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := len(normal.Frames) - 1
+	if last < 1 || len(fast.Frames) != len(normal.Frames) {
+		t.Fatalf("frames = %d and %d", len(normal.Frames), len(fast.Frames))
+	}
+	if got, want := fast.Frames[last].At, normal.Frames[last].At/4; got != want {
+		t.Errorf("at speed 4 the last frame is at %d ms, want %d", got, want)
+	}
+	if normal.Info.Static != "demo" || normal.Snapshot == nil {
+		t.Errorf("payload isn't a demo: %+v", normal.Info)
+	}
 }

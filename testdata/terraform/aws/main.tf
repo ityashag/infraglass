@@ -518,6 +518,51 @@ resource "aws_iam_role_policy_attachment" "deploy_power" {
   policy_arn = "arn:aws:iam::aws:policy/PowerUserAccess"
 }
 
+# ---------- patterns from widely used modules ----------
+
+module "roles" {
+  source     = "./modules/role"
+  for_each   = { reader = "ReadOnlyAccess", auditor = "SecurityAudit" }
+  name       = "shop-${each.key}"
+  policy_arn = "arn:aws:iam::aws:policy/${each.value}"
+}
+
+# Describe and List actions can only be granted on "*": not a finding.
+data "aws_iam_policy_document" "describe" {
+  statement {
+    actions   = ["ec2:Describe*", "s3:ListAllMyBuckets"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "describe" {
+  name   = "shop-describe"
+  policy = data.aws_iam_policy_document.describe.json
+}
+
+resource "aws_iam_role_policy_attachment" "bastion_describe" {
+  role       = aws_iam_role.bastion.name
+  policy_arn = aws_iam_policy.describe.arn
+}
+
+# SSH from an office prefix list, not from the internet.
+resource "aws_ec2_managed_prefix_list" "office" {
+  name           = "shop-office"
+  address_family = "IPv4"
+  max_entries    = 2
+  entry {
+    cidr = "203.0.113.0/24"
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "web_ssh_office" {
+  security_group_id = aws_security_group.web.id
+  ip_protocol       = "tcp"
+  from_port         = 22
+  to_port           = 22
+  prefix_list_id    = aws_ec2_managed_prefix_list.office.id
+}
+
 # ---------- secrets ----------
 
 resource "aws_secretsmanager_secret" "ci_key" {

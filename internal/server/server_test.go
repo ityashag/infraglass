@@ -254,3 +254,32 @@ func TestURLUsesLoopbackForUnspecifiedAddress(t *testing.T) {
 		t.Errorf("URL = %q", u)
 	}
 }
+
+func TestStaticDemoServesItsPageAndDataOnlyWithTheToken(t *testing.T) {
+	s := newServer(t, nil)
+	if rec := request(t, s, http.MethodGet, "/data.json", true); rec.Code != http.StatusNotFound {
+		t.Errorf("/data.json without a static page = %d, want 404", rec.Code)
+	}
+	s.cfg.Static = &Static{Page: []byte("<!doctype html><title>demo page</title>"), Data: []byte(`{"frames":[]}`)}
+	if rec := request(t, s, http.MethodGet, "/", true); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "demo page") {
+		t.Errorf("/ = %d %q, want the static page", rec.Code, rec.Body.String())
+	}
+	if rec := request(t, s, http.MethodGet, "/data.json", true); rec.Code != http.StatusOK || rec.Body.String() != `{"frames":[]}` {
+		t.Errorf("/data.json = %d %q", rec.Code, rec.Body.String())
+	}
+	if rec := request(t, s, http.MethodGet, "/data.json", false); rec.Code == http.StatusOK {
+		t.Errorf("/data.json was served without the session token")
+	}
+}
+
+func TestTokensAreOnlyLettersAndDigits(t *testing.T) {
+	for range 200 {
+		tok, err := NewToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tok) != 48 || strings.Trim(tok, "0123456789abcdef") != "" {
+			t.Fatalf("token %q isn't 48 hex digits; a trailing _ or - gets dropped from pasted links", tok)
+		}
+	}
+}

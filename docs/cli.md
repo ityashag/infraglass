@@ -65,8 +65,9 @@ in the viewer.
 
 ## infraglass demo
 
-Opens the viewer on a built-in sample with a simulated apply. Takes `--speed N` and the network
-flags of `serve`.
+Opens the viewer on a built-in sample and plays a recorded apply of it, the same page as the
+[hosted demo](https://ityashag.github.io/infraglass/demo/index.html): it starts from the beginning
+each time the page loads. Takes `--speed N` and the network flags of `serve`.
 
 ## infraglass healthcheck
 

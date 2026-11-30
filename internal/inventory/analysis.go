@@ -136,6 +136,11 @@ func (b *builder) analyse(mask func(string) string) {
 			}
 			s.Risks = append(s.Risks, Risk{Severity: policy.SeverityHigh, Kind: RiskFailedCheck, Address: c.Address, Message: msg})
 		case string(tfjson.CheckStatusUnknown):
+			// A variable validation Terraform can only check during apply is routine; modules
+			// have many. Conditions and check blocks still say they're pending.
+			if c.Kind == "var" {
+				continue
+			}
 			s.Risks = append(s.Risks, Risk{
 				Severity: policy.SeverityLow, Kind: RiskFailedCheck, Address: c.Address,
 				Message: checkSubject(c.Kind) + " can only be evaluated during apply",

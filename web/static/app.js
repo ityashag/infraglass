@@ -257,6 +257,25 @@
     return s.length > n ? s.slice(0, n - 1) + "…" : s;
   }
 
+  // shortName fits a resource name in n characters without losing what tells instances apart:
+  // the index or key stays whole and the middle of the name gives way, so
+  // private_dns64_nat_gateway[0] and [1] still read differently.
+  function shortName(s, n) {
+    s = String(s);
+    if (s.length <= n) return s;
+    const m = s.match(/^(.*?)((?:\[[^\]]*\])+(?: \(deposed\))?)$/);
+    const base = m ? m[1] : s;
+    let suffix = m ? m[2] : "";
+    // The key gets whatever a short name leaves, and at least half; a long one keeps its end.
+    const budget = Math.min(suffix.length, Math.max(Math.floor(n / 2), n - base.length));
+    if (suffix.length > budget) suffix = suffix.slice(0, Math.max(1, budget - 3)) + "…" + suffix.slice(-2);
+    const room = n - suffix.length;
+    if (base.length <= room) return base + suffix;
+    const head = Math.ceil((room - 1) * 0.6), tail = room - 1 - head;
+    return base.slice(0, head) + "…" + (tail > 0 ? base.slice(-tail) : "") + suffix;
+  }
+
+
   function isDependency(e) {
     return e.kinds.some((k) => DEPENDENCY_KINDS.includes(k));
   }
@@ -508,8 +527,11 @@
       for (const a of impact.down.keys()) related.add(a);
       for (const a of impact.up.keys()) related.add(a);
     }
-    for (const e of edges) {
-      const path = edgePath(e, layout, selected);
+    // Highlighted edges go last, so nothing covers them or their arrowheads.
+    const ports = edgePorts(edges, layout);
+    const isHot = (e) => selected && (e.from === selected || e.to === selected);
+    for (const e of [...edges.filter((x) => !isHot(x)), ...edges.filter(isHot)]) {
+      const path = edgePath(e, layout, selected, ports.get(e));
       if (path) edgeLayer.append(path);
     }
     for (const [addr, n] of layout.nodes) {
@@ -522,17 +544,48 @@
     applyTransform();
   }
 
-  function edgePath(e, layout, selected) {
-    const dep = layout.nodes.get(e.to);
-    const user = layout.nodes.get(e.from);
+  // Dependencies flow from the foundation (left) to what uses it; grants from the grantee to
+  // what it can reach.
+  function edgeEnds(e, layout) {
+    const dep = layout.nodes.get(e.to), user = layout.nodes.get(e.from);
     if (!dep || !user) return null;
+    return edgeClass(e) === "grants" ? [user, dep] : [dep, user];
+  }
+
+  // edgePorts spreads the edges leaving and entering each node along its side, ordered by where
+  // the other end is, so arrowheads don't stack on one point and lines don't cross at the node.
+  function edgePorts(edges, layout) {
+    const outs = new Map(), ins = new Map();
+    const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    for (const e of edges) {
+      const ends = edgeEnds(e, layout);
+      if (!ends || ends[1].x <= ends[0].x + NODE_W + 10) continue; // loops keep their own route
+      push(outs, ends[0], { e, other: ends[1] });
+      push(ins, ends[1], { e, other: ends[0] });
+    }
+    const ports = new Map();
+    const spread = (m, side) => {
+      for (const list of m.values()) {
+        list.sort((a, b) => a.other.y - b.other.y || a.other.x - b.other.x);
+        list.forEach(({ e }, i) => {
+          const y = NODE_H * (0.22 + 0.56 * ((i + 1) / (list.length + 1)));
+          ports.set(e, { ...(ports.get(e) || {}), [side]: list.length === 1 ? NODE_H / 2 : y });
+        });
+      }
+    };
+    spread(outs, "out");
+    spread(ins, "in");
+    return ports;
+  }
+
+  function edgePath(e, layout, selected, port) {
+    const ends = edgeEnds(e, layout);
+    if (!ends) return null;
     const cls = edgeClass(e);
     const hot = selected && (e.from === selected || e.to === selected);
-    // Dependencies flow from the foundation (left) to what uses it; grants from the grantee to
-    // what it can reach.
-    const [start, end] = cls === "grants" ? [user, dep] : [dep, user];
-    const x1 = start.x + NODE_W, y1 = start.y + NODE_H / 2;
-    const x2 = end.x, y2 = end.y + NODE_H / 2;
+    const [start, end] = ends;
+    const x1 = start.x + NODE_W, y1 = start.y + (port && port.out !== undefined ? port.out : NODE_H / 2);
+    const x2 = end.x, y2 = end.y + (port && port.in !== undefined ? port.in : NODE_H / 2);
     let d;
     if (x2 > x1 + 10) {
       const dx = Math.max(40, (x2 - x1) / 2);
@@ -557,8 +610,43 @@
   }
 
   function marker(id, cls) {
-    return svg("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
+    // A fixed size in graph units, so thick and highlighted lines don't get oversized arrowheads.
+    return svg("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerUnits: "userSpaceOnUse", markerWidth: 9, markerHeight: 9, orient: "auto-start-reverse" },
       svg("path", { d: "M0,0 L10,5 L0,10 z", class: cls }));
+  }
+
+  // patchGraph brings every drawn node up to date with the run, keeping the elements themselves.
+  // It returns false when the graph needs a full render: nothing drawn yet, a different set of
+  // resources (a placeholder appeared, say), or the blast-radius view.
+  function patchGraph() {
+    const layout = state.layout;
+    const nodeLayer = $("graph").querySelector("#viewport > .nodes");
+    if (!layout || !nodeLayer || state.blast) return false;
+    const resources = visibleResources();
+    if (resources.length !== layout.nodes.size || resources.some((r) => !layout.nodes.has(r.address))) return false;
+    const selected = state.selected && layout.nodes.has(state.selected) ? state.selected : null;
+    for (const g of nodeLayer.children) {
+      const n = layout.nodes.get(g.dataset.address);
+      if (!n) return false;
+      morph(g, renderNode(n, g.dataset.address === selected, g.classList.contains("dim")));
+    }
+    return true;
+  }
+
+  // morph makes element a match fresh, touching only the attributes and children that differ.
+  function morph(a, b) {
+    if (a.isEqualNode(b)) return;
+    for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name);
+    for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+    const ak = [...a.childNodes], bk = [...b.childNodes];
+    if (ak.length !== bk.length || ak.some((c, i) => c.nodeName !== bk[i].nodeName)) {
+      a.replaceChildren(...bk);
+      return;
+    }
+    ak.forEach((c, i) => {
+      if (c.nodeType === 1) morph(c, bk[i]);
+      else if (c.textContent !== bk[i].textContent) c.textContent = bk[i].textContent;
+    });
   }
 
   function renderNode(n, isSelected, isDim) {
@@ -576,6 +664,7 @@
     else if (isDim) classes.push("dim");
 
     const g = svg("g", { class: classes.join(" "), transform: `translate(${n.x},${n.y})`, tabindex: 0, role: "button", "aria-label": r.address, "data-address": r.address });
+    g.append(svg("title", { text: r.address }));
     g.append(svg("rect", { class: "box", width: NODE_W, height: NODE_H }));
     const bg = svg("circle", { class: "icon-bg", cx: 26, cy: NODE_H / 2, r: 15 });
     bg.style.fill = catColor(cat);
@@ -587,7 +676,7 @@
 
     const kind = (r.module ? moduleLabel(r.module) + " › " : "") + (r.mode === "data" ? "data · " : "") + typeLabel(r);
     g.append(svg("text", { class: "kind", x: 50, y: 26, text: truncate(kind, 32) }));
-    g.append(svg("text", { class: "name", x: 50, y: 45, text: truncate(displayName(r), 24) }));
+    g.append(svg("text", { class: "name", x: 50, y: 45, text: shortName(displayName(r), 25) }));
 
     let right = NODE_W - 12;
     const badge = ACTION_BADGE[r.action];
@@ -676,6 +765,13 @@
     applyTransform();
   }
 
+  // A mouse wheel moves in line or page steps, or in large whole-pixel steps with nothing
+  // sideways; a trackpad scrolls in small, often fractional pixels and often sideways too.
+  function isMouseWheel(ev, dx, dy) {
+    if (ev.deltaMode !== 0) return true;
+    return dx === 0 && Math.abs(dy) >= 40 && Number.isInteger(ev.deltaY);
+  }
+
   function zoomCentre(factor) {
     const b = $("graph").getBoundingClientRect();
     zoomAt(factor, b.width / 2, b.height / 2);
@@ -717,19 +813,33 @@
     };
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
+    // Each input zooms the way it does elsewhere: a trackpad pinch (sent as ctrl+wheel with small
+    // steps) follows the fingers, a mouse wheel moves a fixed step per notch, and two-finger
+    // scrolling pans. Zooming always keeps the point under the pointer still.
     root.addEventListener("wheel", (ev) => {
       ev.preventDefault();
       const box = root.getBoundingClientRect();
-      if (ev.ctrlKey || ev.metaKey || Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
-        zoomAt(Math.exp(-ev.deltaY * 0.0015), ev.clientX - box.left, ev.clientY - box.top);
+      const cx = ev.clientX - box.left, cy = ev.clientY - box.top;
+      const px = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? box.height : 1;
+      const dy = ev.deltaY * px, dx = ev.deltaX * px;
+      if (ev.ctrlKey || ev.metaKey) {
+        zoomAt(Math.exp(-dy * 0.01), cx, cy);
+      } else if (isMouseWheel(ev, dx, dy)) {
+        zoomAt(dy < 0 ? 1.2 : 1 / 1.2, cx, cy);
       } else {
         state.autoFit = false;
-        state.transform.x -= ev.deltaX;
+        state.transform.x -= dx;
+        state.transform.y -= dy;
         applyTransform();
       }
     }, { passive: false });
-    $("zoom-in").addEventListener("click", () => zoomCentre(1.25));
-    $("zoom-out").addEventListener("click", () => zoomCentre(0.8));
+    root.addEventListener("dblclick", (ev) => {
+      if (ev.target.closest(".node")) return;
+      const box = root.getBoundingClientRect();
+      zoomAt(ev.shiftKey ? 1 / 1.6 : 1.6, ev.clientX - box.left, ev.clientY - box.top);
+    });
+    $("zoom-in").addEventListener("click", () => zoomCentre(1.4));
+    $("zoom-out").addEventListener("click", () => zoomCentre(1 / 1.4));
     $("zoom-fit").addEventListener("click", () => fit());
     // Keep the whole graph in view as the window changes, until the person pans or zooms.
     new ResizeObserver(() => {
@@ -1347,7 +1457,11 @@
       b.replaceChildren(label, n ? el("span", { class: `count${b.dataset.tab === "access" && worstFinding(r) === "high" ? " high" : ""}`, text: n }) : "");
     }
     const body = $("panel-body");
+    // Keep the reader's place when the panel refreshes during a run.
+    const scroll = body.scrollTop, sameResource = body.dataset.address === r.address;
+    body.dataset.address = r.address;
     body.replaceChildren();
+    if (sameResource) requestAnimationFrame(() => { body.scrollTop = scroll; });
     const tabContent = { overview, attributes, access, activity }[state.tab] || overview;
     body.append(...tabContent(r));
   }
@@ -1694,10 +1808,27 @@
     if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
+  // Notices stay few and short: the same message again bumps a count instead of stacking, at
+  // most three show at once, and a click dismisses one.
+  const MAX_TOASTS = 3;
   function toast(text, kind) {
-    const t = el("div", { class: `toast ${kind || ""}`, role: "status" }, el("span", { class: `dot ${kind || ""}` }), el("span", { text }));
-    $("toasts").append(t);
-    setTimeout(() => t.remove(), 5000);
+    const box = $("toasts");
+    const dismiss = (t) => { clearTimeout(t.timer); t.remove(); };
+    const same = [...box.children].find((t) => t.dataset.text === text);
+    if (same) {
+      const n = Number(same.dataset.count || 1) + 1;
+      same.dataset.count = n;
+      same.querySelector(".count").textContent = `×${n}`;
+      clearTimeout(same.timer);
+      same.timer = setTimeout(() => dismiss(same), 5000);
+      return;
+    }
+    const t = el("div", { class: `toast ${kind || ""}`, role: "status", title: "Dismiss", onclick: () => dismiss(t) },
+      el("span", { class: `dot ${kind || ""}` }), el("span", { text }), el("span", { class: "count" }));
+    t.dataset.text = text;
+    box.append(t);
+    t.timer = setTimeout(() => dismiss(t), 5000);
+    while (box.children.length > MAX_TOASTS) dismiss(box.firstElementChild);
   }
 
   function noteRunChanges(runs) {
@@ -1707,7 +1838,8 @@
     for (const r of runs) {
       const before = state.runStatus.get(r.id);
       state.runStatus.set(r.id, r.status);
-      if (first || before === r.status) continue;
+      // Runs that finished while the page was hidden are in the footer; no backlog of notices.
+      if (first || before === r.status || document.hidden) continue;
       const summary = r.summary ? ` (+${r.summary.add} ~${r.summary.change} −${r.summary.remove})` : "";
       if (before === undefined && r.status === "running") toast(`A Terraform ${r.operation || "run"} started`, "running");
       else if (r.status === "succeeded") toast(`Terraform ${r.operation || "apply"} succeeded${summary}`, "succeeded");
@@ -1780,7 +1912,9 @@
         await loadSnapshot(true);
         return;
       }
-      if (state.view === "graph") { renderGraph(); renderMinimap(); } else if (state.view === "table") renderTable(); else if (state.view === "runs" && !document.activeElement.closest(".log-tools")) renderRuns();
+      // A run's progress only changes nodes' status: update them in place, so hover, highlights,
+      // tooltips and the "applying" animation carry on instead of restarting every step.
+      if (state.view === "graph") { if (!patchGraph()) renderGraph(); renderMinimap(); } else if (state.view === "table") renderTable(); else if (state.view === "runs" && !document.activeElement.closest(".log-tools")) renderRuns();
       renderPanel();
       renderLive();
     } catch (err) {
@@ -1911,7 +2045,7 @@
       const keys = {
         "/": () => search.focus(), "?": () => openHelp(true), Escape: () => select(null),
         f: () => fit(), g: () => setView("graph"), t: () => setView("table"), l: () => setView("runs"), e: () => setView("explore"),
-        "[": () => toggleSidebar(), "+": () => zoomCentre(1.25), "=": () => zoomCentre(1.25), "-": () => zoomCentre(0.8),
+        "[": () => toggleSidebar(), "+": () => zoomCentre(1.4), "=": () => zoomCentre(1.4), "-": () => zoomCentre(1 / 1.4),
         r: () => { if (state.info && state.info.reloadable) loadSnapshot(true); },
       };
       const fn = keys[ev.key];

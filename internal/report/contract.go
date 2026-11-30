@@ -290,8 +290,10 @@ func GateNames() []string {
 
 // GateResult is whether the requested gates passed, and why not.
 type GateResult struct {
-	FailOn  []string `json:"fail_on"`
-	Passed  bool     `json:"passed"`
+	FailOn []string `json:"fail_on"`
+	Passed bool     `json:"passed"`
+	// Failed lists the gates in FailOn that failed.
+	Failed  []string `json:"failed,omitempty"`
 	Reasons []string `json:"reasons,omitempty"`
 }
 
@@ -318,8 +320,12 @@ func Evaluate(p Payload, failOn []string) GateResult {
 		res.FailOn = []string{}
 	}
 	s := p.Snapshot
+	gate := ""
 	fail := func(format string, args ...any) {
 		res.Passed = false
+		if !slices.Contains(res.Failed, gate) {
+			res.Failed = append(res.Failed, gate)
+		}
 		res.Reasons = append(res.Reasons, fmt.Sprintf(format, args...))
 	}
 	sev := func(levels ...string) func(string) bool {
@@ -328,6 +334,7 @@ func Evaluate(p Payload, failOn []string) GateResult {
 		}
 	}
 	for _, g := range failOn {
+		gate = g
 		switch g {
 		case "high-risk", "risk":
 			match := sev(policy.SeverityHigh)

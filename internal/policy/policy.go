@@ -191,7 +191,8 @@ func AnalyzeOwned(doc Document, account string) []Finding {
 		}
 		// In a resource-policy statement (one that names principals, as key and bucket policies
 		// do) "*" means the resource itself, so only identity statements are flagged for it.
-		if doc.Kind != "trust" && len(st.Principals) == 0 && slices.Contains(st.Resources, "*") && len(st.Actions) > 0 {
+		// Describe and List actions (ec2:Describe*, s3:ListAllMyBuckets) can only be granted on "*".
+		if doc.Kind != "trust" && len(st.Principals) == 0 && slices.Contains(st.Resources, "*") && len(st.Actions) > 0 && !onlyMetadataReads(st.Actions) {
 			add(i, st, SeverityMedium, "all-resources", "Applies to every resource")
 		}
 		if hasPassRole(st.Actions) && contains(st.Resources, "*") {
@@ -202,6 +203,18 @@ func AnalyzeOwned(doc Document, account string) []Finding {
 		}
 	}
 	return out
+}
+
+// onlyMetadataReads reports whether every action describes or lists, which AWS only allows on
+// every resource. Get actions aren't included: s3:GetObject on "*" reads every bucket.
+func onlyMetadataReads(actions []string) bool {
+	for _, a := range actions {
+		_, name, ok := strings.Cut(a, ":")
+		if !ok || (!strings.HasPrefix(name, "Describe") && !strings.HasPrefix(name, "List")) {
+			return false
+		}
+	}
+	return len(actions) > 0
 }
 
 // onlyAccount reports whether every principal is the given account's root or ID.

@@ -2,14 +2,17 @@
 # database and HTTP API that are only ever planned. IDs and ARNs are unknown until apply, so a
 # correct tool has to follow the configuration's references to place and classify things.
 # Written by hand from testdata/terraform/aws/main.tf. Format: see state.txt.
-categories: actions subnet placed finding risk
+categories: actions subnet placed main-route-table finding risk table-setting role-attached
 
-actions create=66
+actions create=83
 
 subnet module.network.aws_subnet.public[0] public
 subnet module.network.aws_subnet.public[1] public
 subnet module.network.aws_subnet.private[0] private
 subnet module.network.aws_subnet.private[1] private
+subnet module.network.aws_subnet.database[0] public
+subnet module.network.aws_subnet.database[1] public
+main-route-table module.network.aws_default_route_table.default
 placed aws_instance.bastion module.network.aws_subnet.public[0]
 placed aws_lambda_function.api module.network.aws_subnet.private[0]
 placed aws_lambda_function.api module.network.aws_subnet.private[1]
@@ -34,3 +37,24 @@ risk risky-access aws_security_group.bastion high
 risk risky-access aws_security_group.debug high
 risk risky-access aws_iam_user_policy_attachment.ci_admin high
 risk risky-access aws_iam_role_policy_attachment.deploy_power high
+
+# DynamoDB settings are constants in the configuration. The items table's key is created
+# alongside it, so its ARN is unknown, but it's still a customer-managed key.
+table-setting aws_dynamodb_table.items billing=PAY_PER_REQUEST
+table-setting aws_dynamodb_table.items stream=NEW_AND_OLD_IMAGES
+table-setting aws_dynamodb_table.items ttl=expires_at
+table-setting aws_dynamodb_table.items pitr=on
+table-setting aws_dynamodb_table.items encryption=customer-kms
+table-setting aws_dynamodb_table.items deletion-protection=off
+table-setting aws_dynamodb_table.audit billing=PROVISIONED
+table-setting aws_dynamodb_table.audit pitr=off
+table-setting aws_dynamodb_table.audit encryption=aws-owned
+table-setting aws_dynamodb_table.audit deletion-protection=on
+
+# Managed policies whose ARNs are known before apply, attached to the right role even when the
+# role's name isn't known yet and the role sits inside a for_each module instance.
+role-attached aws_iam_role.api AWSLambdaBasicExecutionRole
+role-attached aws_iam_role.bastion AmazonSSMManagedInstanceCore
+role-attached aws_iam_role.deploy PowerUserAccess
+role-attached module.roles["reader"].aws_iam_role.this[0] ReadOnlyAccess
+role-attached module.roles["auditor"].aws_iam_role.this[0] SecurityAudit

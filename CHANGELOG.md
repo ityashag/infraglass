@@ -4,6 +4,42 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Fixed
+
+Found by running Infraglass on the official terraform-aws-modules examples (docs/real-world.md):
+
+- Plans showed no subnets or route tables when the VPC ID passes through a `local`, as
+  terraform-aws-vpc does; and references to a module output also linked to every resource in the
+  module, inflating blast radius.
+- A route table chosen with `coalescelist` (database, cache and Redshift tiers) was resolved to
+  the wrong table, which could show a public subnet as private.
+- In a `for_each` module, attachments went to the first instance's role at plan time.
+- Gateway endpoints and network ACLs were placed in subnets; the VPC was shown as using its
+  default security group; the default route table wasn't marked as main.
+- A table encrypted with a key created alongside it was shown with an AWS-managed key in plans.
+- `Describe` and `List` actions on `"*"`, which AWS only allows there, were flagged.
+- Variable validations Terraform checks during apply were listed as risks.
+- The CI summary listed every gate checked under "Gates failed"; the report now has a `failed`
+  list.
+- Graph names lost their index when shortened, and zooming was slow with a trackpad pinch.
+- Edges into a node all ended at one point, so arrowheads stacked and a highlighted link's
+  arrow could be covered by another; arrowheads also grew with line thickness.
+- The graph flickered during a run: every step redrew every node and edge, restarting the
+  "applying" animation and resetting hover tooltips. Nodes are now updated in place.
+- Run notices piled up when runs finished quickly: a repeated notice now shows a count, at most
+  three show at once, and a click dismisses one.
+- Session tokens are now 48 hex digits. They could end in `_` or `-`, which chat apps, Markdown
+  and some terminals drop when they turn a URL into a link, so a pasted link was refused.
+- `infraglass demo` now plays exactly like the hosted demo: the page plays the recorded apply
+  from the moment it loads, so a refresh watches it from the start, instead of joining a replay
+  the server was already running.
+
+### Added
+
+- `scripts/realworld-smoke.sh`: plans the terraform-aws-modules examples on LocalStack and runs
+  `infraglass check` on each.
+- Double-click to zoom in on the graph (Shift to zoom out); two-finger scrolling pans.
+
 ## [0.2.2] - 2026-11-30
 
 ### Added
