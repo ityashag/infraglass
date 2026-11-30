@@ -9,7 +9,7 @@ infraglass export --dir . --plan-file tfplan -o plan.html
 ```
 
 The file is the full viewer, with graph, table, timeline and details, and the data built in. It
-opens from disk or as a CI artefact with no server and no network. Its Content-Security-Policy
+opens from disk or as a CI artifact with no server and no network. Its Content-Security-Policy
 allows only its own code, by hash. Sensitive values are hidden and account IDs masked, as in the
 live viewer. The file is written with mode `0600`, so you decide who sees it.
 

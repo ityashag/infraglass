@@ -24,7 +24,7 @@ covers, among others:
   bucket's objects (`/*`).
 
 Access links are drawn as dashed amber lines. In the details panel they're listed under *Can
-access* and *Can be accessed by*, labelled with the actions.
+access* and *Can be accessed by*, labeled with the actions.
 
 ## Findings
 
@@ -38,7 +38,7 @@ access* and *Can be accessed by*, labelled with the actions.
 | low | Allows every *service* action | a whole-service wildcard such as `s3:*` |
 
 In a resource policy, `Resource: "*"` means the resource itself (KMS key policies always use it),
-so it isn't flagged there. Findings appear in the sidebar, on the resource as a red, amber or grey
+so it isn't flagged there. Findings appear in the sidebar, on the resource as a red, amber or gray
 badge, and in its *Access* tab. *Show only risky resources* in the sidebar narrows the graph to
 them.
 

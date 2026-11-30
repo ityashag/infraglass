@@ -6,7 +6,7 @@ Opens the viewer for a Terraform directory, state or plan.
 
 | Flag | Default | |
 |---|---|---|
-| `--dir DIR` | `.` | Terraform working directory (already initialised); runs `terraform show -json` there |
+| `--dir DIR` | `.` | Terraform working directory (already initialized); runs `terraform show -json` there |
 | `--plan-file FILE` | | show a saved plan in `--dir` instead of the state |
 | `--state FILE` | | JSON from `terraform show -json` |
 | `--plan FILE` | | JSON from `terraform show -json <planfile>` |

@@ -199,7 +199,7 @@ func addServerFlags(fs *flag.FlagSet, f *serveFlags) {
 
 // addSourceFlags defines the flags that choose what to read.
 func addSourceFlags(fs *flag.FlagSet, f *serveFlags) {
-	fs.StringVar(&f.dir, "dir", ".", "Terraform working directory (already initialised); runs `terraform show -json` there")
+	fs.StringVar(&f.dir, "dir", ".", "Terraform working directory (already initialized); runs `terraform show -json` there")
 	fs.StringVar(&f.state, "state", "", "a file written by `terraform show -json` (state)")
 	fs.StringVar(&f.plan, "plan", "", "a file written by `terraform show -json <planfile>` (plan)")
 	fs.StringVar(&f.planFile, "plan-file", "", "a saved plan file in --dir to show instead of the state")

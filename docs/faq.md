@@ -30,7 +30,7 @@ to the viewer on `127.0.0.1`.
 ## Can my team share one viewer?
 
 Today it's designed for one person on their own machine. To share, send an exported HTML report,
-or keep the GitHub Action's report as an artefact. For a shared viewer, put it behind your own TLS
+or keep the GitHub Action's report as an artifact. For a shared viewer, put it behind your own TLS
 proxy with `--allow-remote --allow-host <name>` and read
 [SECURITY.md](https://github.com/ityashag/infraglass/blob/main/SECURITY.md) first. A possible team
 mode, which would receive redacted reports rather than state, is described in the
@@ -56,7 +56,7 @@ view; the graph is still one click away. Files up to 512 MB are accepted.
 
 - **`terraform graph`** draws configuration dependencies only. It shows no state, no access, no
   plans and no runs.
-- **Terraform visualisers** (Rover, InfraMap, Blast Radius and others) draw a graph of the
+- **Terraform visualizers** (Rover, InfraMap, Blast Radius and others) draw a graph of the
   configuration or state. Infraglass focuses on reviewing plans: risks, blast radius and
   attribute-level changes, with CI gates. It also has observed-access and AWS explorer views and
   live applies with logs.

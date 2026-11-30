@@ -7,7 +7,7 @@ branding:
 
 inputs:
   working-directory:
-    description: Terraform working directory (already initialised) for plan-file or the current state.
+    description: Terraform working directory (already initialized) for plan-file or the current state.
     default: "."
   plan-file:
     description: Saved plan file (from terraform plan -out) inside working-directory.

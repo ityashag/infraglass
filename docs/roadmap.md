@@ -79,7 +79,7 @@ tests (race, fuzz, real Terraform 1.5 to latest) and the release supply chain.
 
 ## Competitors and where Infraglass stands
 
-Based on public descriptions of each project. Strengths named here are theirs, not ours.
+As of November 2026, from each project's public descriptions. Strengths named here are theirs, not ours.
 
 | Project | Strongest at | Where Infraglass differs |
 |---|---|---|
@@ -89,7 +89,7 @@ Based on public descriptions of each project. Strengths named here are theirs, n
 | InfraLens | GCP estate viewing with IAM and network views | Comparable explorer idea for another cloud; Infraglass is Terraform-first and AWS-first |
 | AIB | Multi-IaC graphs, drift and blast radius | Broader IaC coverage than ours; Infraglass is narrower and stricter about read-only local use |
 | TerraGUI, TerraLens | Running and managing Terraform (GUI or terminal) | They run Terraform; Infraglass deliberately never does |
-| InfraGraph | Multi-IaC visualisation with an AI advisor | Infraglass has no AI and no hosted service |
+| InfraGraph | Multi-IaC visualization with an AI advisor | Infraglass has no AI and no hosted service |
 | HCP Terraform, Spacelift, env0 | Hosted runs, speculative plans on pull requests, policy checks, cost and governance | Infraglass leaves your workflow alone and needs no account, but does far less |
 
 **Where it stands:** this is a crowded category, and each of Infraglass's parts exists elsewhere.
@@ -148,7 +148,7 @@ existing syntax tree*.
    each block to its resource address. `terraform-config-inspect` gives modules and variables.
 2. **Edit** only through operations that are safe on the tree: set a literal attribute, add or
    remove a block, add a reference between two resources, add a new resource from a template.
-   Anything computed (an expression, a variable, a module input) is shown read-only, labelled
+   Anything computed (an expression, a variable, a module input) is shown read-only, labeled
    with where it comes from.
 3. **Validate** by writing to a scratch copy, then running `terraform fmt`, `terraform validate`
    and `terraform plan`, and showing the plan in Infraglass's own review view.
@@ -190,7 +190,7 @@ default.
 - **Operations.** It would be a separate deployable with its own threat model and penetration
   test before release. The local tool stays fully functional without it.
 
-**Recommendation:** not before users ask for it. Exported reports and CI artefacts cover
+**Recommendation:** not before users ask for it. Exported reports and CI artifacts cover
 sharing today.
 
 ## Research: a DynamoDB data viewer
@@ -209,7 +209,7 @@ patterns.
 - **Masked by default.** The viewer shows attribute names and types, with values masked. Values
   appear only after an explicit "reveal sample" click per page, and attributes named like
   secrets or personal data stay masked. Every request is logged locally.
-- **Labelled.** "Live data from table X in account …9012, region Y", never mixed with state.
+- **Labeled.** "Live data from table X in account …9012, region Y", never mixed with state.
 
 **Not built yet** because it adds the AWS SDK and live cloud calls, which change the
 security posture this tool is built on. It needs that trade-off made deliberately, with

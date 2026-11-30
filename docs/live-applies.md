@@ -55,7 +55,7 @@ terraform apply -json -auto-approve | infraglass record
 doesn't use `set -o pipefail`. It also fails when its input isn't a JSON stream, which usually
 means `-json` was left out.
 
-Save to a known file and keep it as an artefact, or turn it into a report with
+Save to a known file and keep it as an artifact, or turn it into a report with
 `infraglass export --run`:
 
 ```bash

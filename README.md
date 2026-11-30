@@ -27,9 +27,9 @@ and gates that fail the build on what you choose.
 
 Around that, it draws your state as a graph, records applies as they happen with searchable logs,
 and shows the access, network and DynamoDB settings it can read from your state. Those are aids to
-investigation, with [limits](#limits) stated plainly.
+investigation; see [Limits](#limits).
 
-It is a single binary. It's read-only, runs on your machine, makes no cloud API calls of its own
+It's a single binary. It's read-only, runs on your machine, makes no cloud API calls of its own
 and needs no account. Because it only reads Terraform's documented JSON output, it works with any
 Terraform 1.x project and any provider. (With a remote state backend, `terraform show` needs
 that backend's usual credentials; saved JSON needs none.)
@@ -58,7 +58,7 @@ docker run --rm -p 127.0.0.1:7788:7788 ghcr.io/ityashag/infraglass
 
 ## Use it on your project
 
-In any initialised Terraform directory:
+In any initialized Terraform directory:
 
 ```bash
 infraglass serve                      # the current state
@@ -68,7 +68,7 @@ Before you apply, see what a plan will do:
 
 ```bash
 terraform plan -out=tfplan
-infraglass serve --plan-file tfplan   # creates, updates, replaces and deletes, colour-coded
+infraglass serve --plan-file tfplan   # creates, updates, replaces and deletes, color-coded
 ```
 
 Watch an apply live. Leave the viewer open, and in another terminal:
@@ -104,7 +104,7 @@ Or use the GitHub Action, which also comments on the pull request and uploads th
     fail-on: stateful-change,failed-check
 ```
 
-You can also point it at saved JSON, which suits CI artefacts:
+You can also point it at saved JSON, which suits CI artifacts:
 
 ```bash
 terraform show -json > state.json && infraglass serve --state state.json
@@ -116,10 +116,10 @@ terraform show -json tfplan > plan.json && infraglass serve --plan plan.json
 | | |
 |---|---|
 | **Review first** | Risks ranked by severity: resources that hold data replaced or deleted, failed preconditions, postconditions and check blocks, drift, and changes to resources others depend on. Each resource shows its blast radius, and can highlight it on the graph. |
-| **Plans** | Every create, update, replace and delete is colour-coded, with a before-and-after view of each changed attribute and the attribute that forces each replacement. |
+| **Plans** | Every create, update, replace and delete is color-coded, with a before-and-after view of each changed attribute and the attribute that forces each replacement. |
 | **Reports and CI** | One self-contained HTML file, a Markdown summary, or the `infraglass.report/v1` JSON. `infraglass check` gates on risks, findings, drift and checks; `infraglass compare` diffs two snapshots. A GitHub Action posts the summary on the pull request. |
 | **Live applies** | Each resource goes pending → applying → done or failed. The Runs view has a history, a Jenkins-style timeline, a log viewer with search and filters, and a plan-vs-apply table. |
-| **One picture** | Resources laid out from foundations (left) to the things that use them (right), with service icons, modules and data sources. Links come from references in your configuration, dependencies Terraform recorded, and attribute values that point at another resource's ARN or ID. |
+| **Graph** | Resources laid out from foundations (left) to the things that use them (right), with service icons, modules and data sources. Links come from references in your configuration, dependencies Terraform recorded, and attribute values that point at another resource's ARN or ID. |
 | **Observed access** (AWS) | Policy documents found in any attribute (role trust and inline policies, bucket and key policies, log resource policies, `aws_iam_policy_document` output) are drawn as links: *this role's policy allows `dynamodb:PutItem` on that table*. Risky statements are flagged: every action or resource, public principals with no condition, `iam:PassRole` on `*`, `NotAction`, whole-service wildcards. Read from policy text only. |
 | **Explorers** (AWS) | **Network:** subnets marked public or private with the reason, route tables, gateways, what runs where, and security groups open to the internet. **Identity:** each role's trust, its attachments (marked when not evaluated), what runs as it. **DynamoDB:** keys, indexes, streams and consumers, TTL, encryption, backups, and whose policies allow reads and writes. |
 | **Details** | Each resource's attributes (searchable, sensitive values hidden), its policies, its links, its run activity, and a link to it in the AWS console. |
