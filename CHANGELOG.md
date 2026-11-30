@@ -4,6 +4,8 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-30
+
 ### Added
 
 - Accuracy tests on real AWS provider output: a state, plans before and after creation, drift
@@ -127,7 +129,8 @@ What the real provider output showed, all fixed:
 - Security: loopback-only by default, session token, Host checks, strict CSP, read-only API,
   sensitive-value and account-ID masking.
 
-[Unreleased]: https://github.com/ityashag/infraglass/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/ityashag/infraglass/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/ityashag/infraglass/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/ityashag/infraglass/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/ityashag/infraglass/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/ityashag/infraglass/compare/v0.1.0...v0.1.1
