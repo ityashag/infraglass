@@ -509,7 +509,7 @@ func printCheckSummary(w io.Writer, p report.Payload, g report.GateResult) {
 		fmt.Fprintf(w, "  gates passed: %s\n", strings.Join(g.FailOn, ", "))
 		return
 	}
-	fmt.Fprintf(w, "  gates FAILED: %s\n", strings.Join(g.FailOn, ", "))
+	fmt.Fprintf(w, "  gates FAILED: %s (checked: %s)\n", strings.Join(g.Failed, ", "), strings.Join(g.FailOn, ", "))
 	for _, r := range g.Reasons {
 		fmt.Fprintf(w, "    - %s\n", r)
 	}

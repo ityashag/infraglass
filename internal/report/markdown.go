@@ -51,7 +51,7 @@ func Markdown(p Payload) string {
 		if g.Passed {
 			fmt.Fprintf(&b, "✅ **Gates passed** (%s)\n\n", cell(strings.Join(g.FailOn, ", ")))
 		} else {
-			fmt.Fprintf(&b, "❌ **Gates failed** (%s)\n\n", cell(strings.Join(g.FailOn, ", ")))
+			fmt.Fprintf(&b, "❌ **Gates failed:** %s (checked: %s)\n\n", cell(strings.Join(g.Failed, ", ")), cell(strings.Join(g.FailOn, ", ")))
 			for i, r := range g.Reasons {
 				if i == 10 {
 					fmt.Fprintf(&b, "- …and %d more\n", len(g.Reasons)-10)

@@ -87,8 +87,11 @@ func TestGates(t *testing.T) {
 	if g := Evaluate(change, []string{"delete"}); g.Passed || len(g.Reasons) != 3 {
 		t.Errorf("delete gate = %+v", g)
 	}
-	if g := Evaluate(change, []string{"drift", "failed-check", "stateful-change"}); !g.Passed {
+	if g := Evaluate(change, []string{"drift", "failed-check", "stateful-change"}); !g.Passed || len(g.Failed) != 0 {
 		t.Errorf("clean plan failed: %+v", g)
+	}
+	if g := Evaluate(change, []string{"drift", "delete", "failed-check"}); g.Passed || len(g.Failed) != 1 || g.Failed[0] != "delete" {
+		t.Errorf("only the delete gate should be listed as failed: %+v", g.Failed)
 	}
 	if g := Evaluate(payload(t, "plan_checks.json"), []string{"failed-check"}); g.Passed {
 		t.Errorf("failed check passed the gate")
@@ -112,7 +115,7 @@ func TestMarkdownShowsGatesRisksDriftChecksAndOutcome(t *testing.T) {
 	g := Evaluate(p, []string{"drift"})
 	p.Gate = &g
 	md := Markdown(p)
-	for _, want := range []string{"❌ **Gates failed** (drift)", "### Review first", "### Drift: 1 resource changed", "**Plan vs apply:** 5 of 5 planned changes applied"} {
+	for _, want := range []string{"❌ **Gates failed:** drift (checked: drift)", "### Review first", "### Drift: 1 resource changed", "**Plan vs apply:** 5 of 5 planned changes applied"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("markdown lacks %q:\n%s", want, md)
 		}

@@ -71,6 +71,11 @@ func buildDynamo(s *Snapshot) []*DynamoTable {
 		}
 		v := valuesOf(r)
 		t := tableFromValues(r.Address, v)
+		if t.KMSKey == UnknownPlaceholder {
+			if keys := r.refs["server_side_encryption.kms_key_arn"]; len(keys) == 1 {
+				t.KMSKey = keys[0]
+			}
+		}
 		tableARN, streamARN := str(v, "arn"), str(v, "stream_arn")
 		addStreamConsumers(t, s, streamARN)
 		addTableAccess(t, s, tableARN, streamARN)
@@ -123,7 +128,11 @@ func readTableSettings(t *DynamoTable, v map[string]any) {
 	for _, b := range blocks(v, "server_side_encryption") {
 		if boolOf(b, "enabled") {
 			t.Encryption, t.KMSKey = "AWS KMS", str(b, "kms_key_arn")
-			if t.KMSKey == "" {
+			switch {
+			case t.KMSKey == "" && unknown(b, "kms_key_arn"):
+				// In a plan, a key created alongside the table has no ARN yet.
+				t.KMSKey = UnknownPlaceholder
+			case t.KMSKey == "":
 				t.Encryption = "AWS managed KMS key"
 			}
 		}

@@ -104,7 +104,7 @@ func buildIAM(s *Snapshot) *IAM {
 		case "aws_iam_role":
 			role := ix.newRole(r, v)
 			out.Roles = append(out.Roles, role)
-			for _, k := range []string{role.Name, role.ARN, str(v, "id")} {
+			for _, k := range []string{role.Name, role.ARN, str(v, "id"), "addr:" + r.Address} {
 				if k != "" {
 					ix.roleByKey[k] = role
 				}
@@ -158,14 +158,14 @@ func (ix *iamIndex) linkToRole(r *Resource) {
 	v := valuesOf(r)
 	switch r.Type {
 	case "aws_iam_role_policy":
-		if role := ix.roleByKey[str(v, "role")]; role != nil && len(r.Policies) > 0 {
+		if role := ix.roleOf(r, "role"); role != nil && len(r.Policies) > 0 {
 			role.Policies = append(role.Policies, RolePolicy{Kind: "inline", Address: r.Address, Evaluated: true})
 			for _, d := range r.Policies {
 				role.Findings = append(role.Findings, policy.Analyze(d)...)
 			}
 		}
 	case "aws_iam_role_policy_attachment":
-		if role := ix.roleByKey[str(v, "role")]; role != nil {
+		if role := ix.roleOf(r, "role"); role != nil {
 			role.attach(str(v, "policy_arn"), r.Address)
 		}
 	case "aws_iam_policy_attachment":
@@ -175,7 +175,7 @@ func (ix *iamIndex) linkToRole(r *Resource) {
 			}
 		}
 	case "aws_iam_instance_profile":
-		role := ix.roleByKey[str(v, "role")]
+		role := ix.roleOf(r, "role")
 		name := str(v, "name")
 		if role == nil || name == "" {
 			return
@@ -187,6 +187,23 @@ func (ix *iamIndex) linkToRole(r *Resource) {
 			}
 		}
 	}
+}
+
+// roleOf is the role r's attribute names: by value, or in a plan where the value isn't known
+// yet, by the configuration's reference.
+func (ix *iamIndex) roleOf(r *Resource, attr string) *IAMRole {
+	v := valuesOf(r)
+	if role := ix.roleByKey[str(v, attr)]; role != nil {
+		return role
+	}
+	if unknown(v, attr) {
+		for _, a := range r.refs[attr] {
+			if role := ix.roleByKey["addr:"+a]; role != nil {
+				return role
+			}
+		}
+	}
+	return nil
 }
 
 // attach records an attachment resource. A refreshed role already lists the ARN in
@@ -234,6 +251,9 @@ func (ix *iamIndex) completeRole(role *IAMRole) {
 			if val := str(v, k); val != "" && (val == role.ARN || val == role.Name) {
 				role.UsedBy = appendUnique(role.UsedBy, r.Address)
 			}
+			if unknown(v, k) && slices.Contains(r.refs[k], role.Address) {
+				role.UsedBy = appendUnique(role.UsedBy, r.Address)
+			}
 		}
 	}
 	sort.Strings(role.UsedBy)
@@ -278,7 +298,14 @@ func resourcePolicies(s *Snapshot) []*ResourcePolicy {
 			if d.Kind != "resource" {
 				continue
 			}
-			rp := &ResourcePolicy{Address: r.Address, Type: r.Type, Path: d.Path, Principals: []Principal{}, Findings: policy.AnalyzeOwned(d, accountOf(r.raw))}
+			// The same findings as on the resource, for this document, so the two views agree.
+			var findings []policy.Finding
+			for _, f := range r.Findings {
+				if f.Path == d.Path {
+					findings = append(findings, f)
+				}
+			}
+			rp := &ResourcePolicy{Address: r.Address, Type: r.Type, Path: d.Path, Principals: []Principal{}, Findings: findings}
 			for _, st := range d.Statements {
 				if !strings.EqualFold(st.Effect, "Allow") {
 					continue

@@ -1,6 +1,9 @@
 package inventory
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDriftCountsOnlyChangesToRecordedValues(t *testing.T) {
 	before := map[string]any{
@@ -36,5 +39,29 @@ func TestHasLongerKeepsOnlyTheMostSpecificReference(t *testing.T) {
 	}
 	if hasLonger("aws_subnet.pub", []string{"aws_subnet.public"}) {
 		t.Errorf("a name that only starts the same was treated as longer")
+	}
+}
+
+func TestEgressOnlyIPv6RouteIsDescribedAsOutboundOnly(t *testing.T) {
+	vpc := &VPC{RouteTables: []*RouteTable{{Address: "aws_route_table.private", Routes: []Route{{Destination: "::/0", TargetKind: "egress-only"}}}}}
+	public, reason := subnetExposure(&Subnet{RouteTable: "aws_route_table.private"}, vpc)
+	if public || !strings.Contains(reason, "egress-only") || !strings.Contains(reason, "outbound IPv6 only") {
+		t.Errorf("got public=%v, %q", public, reason)
+	}
+}
+
+func TestPendingVariableValidationsAreNotRisks(t *testing.T) {
+	plan := `{"format_version":"1.2","resource_changes":[],"checks":[
+	 {"address":{"to_display":"var.rules","kind":"var"},"status":"unknown"},
+	 {"address":{"to_display":"check.health","kind":"check"},"status":"unknown"}]}`
+	snap, err := Load([]byte(plan), Options{Now: fixedNow})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snap.Risks) != 1 || snap.Risks[0].Address != "check.health" {
+		t.Errorf("risks = %+v, want only the pending check block", snap.Risks)
+	}
+	if len(snap.Checks) != 2 {
+		t.Errorf("checks = %d, want both still listed", len(snap.Checks))
 	}
 }
