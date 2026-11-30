@@ -221,10 +221,12 @@ flowchart LR
 - **Access is observed, not effective.** It's read from the policy text in your state. Conditions,
   Deny statements, permission boundaries, SCPs, session policies and AWS-managed policies attached
   by ARN aren't evaluated. Use it to decide what to look into, not as a verdict on who can do what.
-- **The AWS analysis is checked on one real stack, not every configuration.** The
-  [accuracy tests](https://ityashag.github.io/infraglass/docs/accuracy.html) compare what Infraglass
-  reports with facts written by hand, on states, plans, drift and a failed apply recorded from the
-  real AWS provider (applied to LocalStack, an AWS emulator). Please
+- **The AWS analysis is checked on one real stack and sixteen module examples, not every
+  configuration.** The [accuracy tests](https://ityashag.github.io/infraglass/docs/accuracy.html)
+  compare what Infraglass reports with facts written by hand, on states, plans, drift and a failed
+  apply recorded from the real AWS provider (applied to LocalStack, an AWS emulator), and
+  [terraform-aws-modules examples](https://ityashag.github.io/infraglass/docs/real-world.html) were
+  checked the same way. Please
   [report anything wrong or missed](https://github.com/ityashag/infraglass/issues/new?template=wrong_result.yml):
   each report becomes a new case.
 - **Provider support.** The graph, plans, risks, runs and CI work with any provider. Access, the

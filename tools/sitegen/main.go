@@ -64,6 +64,7 @@ var pages = []Page{
 	{Slug: "security", Nav: "Security"},
 	{Slug: "cli", Nav: "Command reference"},
 	{Slug: "accuracy", Nav: "Accuracy"},
+	{Slug: "real-world", Nav: "Real-world modules"},
 	{Slug: "pilot", Nav: "Trying it on real PRs"},
 	{Slug: "roadmap", Nav: "Roadmap"},
 	{Slug: "faq", Nav: "FAQ"},

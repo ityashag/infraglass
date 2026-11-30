@@ -53,7 +53,7 @@ added. Attribute **values are left out**: changes and drift carry attribute path
 | `drift[]` | `address`, `action`, `attributes` |
 | `checks[]` | `address`, `kind`, `status`, `problems` |
 | `runs[]` | `id`, `status`, `operation`, `seconds`, `summary`, `failed`, and for plans an `outcome`: counts (`planned`, `applied`, `failed`, `incomplete`, `in_progress`, `not_attempted`, `unplanned`) and a result per resource (`applied`, `failed`, `incomplete`, `in-progress`, `not-attempted`, `unplanned`). `incomplete` is a change that started but never finished in a run that ended, such as a replace whose destroy ran and whose create didn't |
-| `gate` | with `check`: `fail_on`, `passed`, `reasons` |
+| `gate` | with `check`: `fail_on`, `passed`, `failed` (the gates that failed), `reasons` |
 
 `infraglass compare --format json A B` writes `infraglass.compare/v1`, with `added`, `removed`,
 `changed` (with attribute paths and masked values) and `unchanged`.
