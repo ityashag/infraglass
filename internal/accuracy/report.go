@@ -32,7 +32,7 @@ and CI fails if it no longer matches what Infraglass does.
   the provider's own. Values the API computes come from LocalStack, which can differ from AWS.
   Resources LocalStack's free edition can't create (a load balancer, a database, an HTTP API) are
   only planned, never applied.
-- **One stack.** About 60 resources covering a VPC, security groups in both rule styles, IAM
+- **One stack.** About 80 resources covering a VPC, security groups in both rule styles, IAM
   roles, users and policies of every kind, DynamoDB, Lambda, S3, KMS, SQS and secrets. It's a
   check of the cases it covers, not a measure of every configuration.
 - **Expectations written first.** Each fixture's expected facts were written from the
@@ -133,6 +133,8 @@ var categoryMeaning = map[string]string{
 	"risk":             "what to review first",
 	"role-policy":      "a role's policies and whether each is evaluated",
 	"route":            "routes and their targets",
+	"main-route-table": "a VPC's main route table",
+	"role-attached":    "managed policies attached to a role",
 	"runs-as":          "what runs as a role",
 	"sg-ingress":       "security group inbound rules",
 	"sg-used-by":       "what uses a security group",

@@ -50,6 +50,8 @@ for _ in $(seq 1 90); do
   sleep 2
 done
 curl -sf "$health" >/dev/null || { echo "LocalStack didn't start" >&2; exit 1; }
+# Only LocalStack answers its health endpoint with its edition; anything else stops here.
+curl -sf "$health" | grep -q '"edition"' || { echo "refusing: no LocalStack on port ${port}" >&2; exit 2; }
 
 cp -R "${repo}/testdata/terraform/aws" "${work}/aws"
 cp -R "${repo}/testdata/terraform/aws-drift" "${work}/drift"

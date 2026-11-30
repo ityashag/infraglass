@@ -93,6 +93,9 @@ func (f facts) network(n *inventory.Network) {
 			}
 		}
 		for _, rt := range vpc.RouteTables {
+			if rt.Main {
+				f.add("main-route-table", rt.Address)
+			}
 			for _, rr := range rt.Routes {
 				f.add("route", rt.Address, rr.Destination, rr.TargetKind)
 			}
@@ -151,6 +154,9 @@ func (f facts) iam(iam *inventory.IAM) {
 				name = p.ARN[strings.LastIndex(p.ARN, "/")+1:]
 			}
 			f.add("role-policy", role.Address, p.Kind, name, map[bool]string{true: "evaluated", false: "not-evaluated"}[p.Evaluated])
+			if p.Kind == "attached" && p.ARN != "" {
+				f.add("role-attached", role.Address, p.ARN[strings.LastIndex(p.ARN, "/")+1:])
+			}
 		}
 		for _, u := range role.UsedBy {
 			f.add("runs-as", role.Address, u)

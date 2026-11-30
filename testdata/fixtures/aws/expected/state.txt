@@ -4,19 +4,27 @@
 # One fact per line. Every fact Infraglass reports in a listed category must be here, and every
 # fact here must be reported. "?" marks a fact a correct tool may or may not report. "!" marks
 # a known miss and "~" a known false alarm, each with its reason after " -- ".
-categories: subnet placed route gateway sg-ingress sg-used-by finding trust role-policy runs-as can-access resource-policy table index table-setting stream-consumer table-reader table-writer table-ref
+categories: subnet placed route main-route-table gateway sg-ingress sg-used-by finding trust role-policy runs-as can-access resource-policy table index table-setting stream-consumer table-reader table-writer table-ref
 
 # Network: public subnets route to the internet gateway, private ones to the NAT gateway.
 subnet module.network.aws_subnet.public[0] public
 subnet module.network.aws_subnet.public[1] public
 subnet module.network.aws_subnet.private[0] private
 subnet module.network.aws_subnet.private[1] private
+# The database tier's route table is chosen with coalescelist and sends 0.0.0.0/0 to the
+# internet gateway, so these subnets are public.
+subnet module.network.aws_subnet.database[0] public
+subnet module.network.aws_subnet.database[1] public
 placed aws_instance.bastion module.network.aws_subnet.public[0]
 placed aws_lambda_function.api module.network.aws_subnet.private[0]
 placed aws_lambda_function.api module.network.aws_subnet.private[1]
 placed module.network.aws_nat_gateway.main module.network.aws_subnet.public[0]
 route module.network.aws_route_table.public 0.0.0.0/0 internet
 route module.network.aws_route_table.private 0.0.0.0/0 nat
+route module.network.aws_route_table.database 0.0.0.0/0 internet
+# The adopted default route table is the VPC's main one. The default network ACL and security
+# group sit in no subnet, and the VPC doesn't "use" its default security group.
+main-route-table module.network.aws_default_route_table.default
 ?route module.network.aws_route_table.private * endpoint
 gateway module.network.aws_internet_gateway.main internet
 gateway module.network.aws_nat_gateway.main nat
@@ -29,6 +37,7 @@ sg-ingress aws_security_group.bastion tcp 22 0.0.0.0/0
 sg-ingress aws_security_group.web tcp 443 0.0.0.0/0
 sg-ingress aws_security_group.web tcp 443 ::/0
 sg-ingress aws_security_group.web tcp 8080 0.0.0.0/0
+sg-ingress aws_security_group.web tcp 22 aws_ec2_managed_prefix_list.office
 sg-ingress aws_security_group.db tcp 5432 module.network.aws_security_group.lambda
 sg-ingress aws_security_group.db tcp 5432 10.40.0.0/16
 sg-ingress aws_security_group.debug all all 0.0.0.0/0
@@ -36,7 +45,8 @@ sg-used-by aws_security_group.bastion aws_instance.bastion
 sg-used-by module.network.aws_security_group.lambda aws_lambda_function.api
 
 # Findings. Not expected: the KMS key's default policy (the account root with kms:* on "*",
-# which in a key policy means this key), the policy hidden inside a secret, HTTPS from anywhere.
+# which in a key policy means this key), the policy hidden inside a secret, HTTPS from anywhere,
+# SSH from a prefix list, and ec2:Describe* or s3:ListAllMyBuckets on "*" (they only work there).
 finding aws_security_group.bastion open-sensitive-port high
 finding aws_security_group.web open-port medium
 finding aws_security_group.debug open-all-ports high
@@ -51,11 +61,16 @@ trust aws_iam_role.api Service lambda.amazonaws.com
 trust aws_iam_role.worker Service lambda.amazonaws.com
 trust aws_iam_role.bastion Service ec2.amazonaws.com
 trust aws_iam_role.deploy Federated aws_iam_openid_connect_provider.github
+trust module.roles["reader"].aws_iam_role.this[0] Service ec2.amazonaws.com
+trust module.roles["auditor"].aws_iam_role.this[0] Service ec2.amazonaws.com
 role-policy aws_iam_role.api inline aws_iam_role_policy.api evaluated
 role-policy aws_iam_role.api attached AWSLambdaBasicExecutionRole not-evaluated
 role-policy aws_iam_role.worker attached shop-worker evaluated
 role-policy aws_iam_role.bastion attached AmazonSSMManagedInstanceCore not-evaluated
 role-policy aws_iam_role.deploy attached PowerUserAccess not-evaluated
+role-policy aws_iam_role.bastion attached shop-describe evaluated
+role-policy module.roles["reader"].aws_iam_role.this[0] attached ReadOnlyAccess not-evaluated
+role-policy module.roles["auditor"].aws_iam_role.this[0] attached SecurityAudit not-evaluated
 runs-as aws_iam_role.api aws_lambda_function.api
 runs-as aws_iam_role.worker aws_lambda_function.worker
 runs-as aws_iam_role.bastion aws_instance.bastion
