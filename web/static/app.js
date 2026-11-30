@@ -257,6 +257,25 @@
     return s.length > n ? s.slice(0, n - 1) + "…" : s;
   }
 
+  // shortName fits a resource name in n characters without losing what tells instances apart:
+  // the index or key stays whole and the middle of the name gives way, so
+  // private_dns64_nat_gateway[0] and [1] still read differently.
+  function shortName(s, n) {
+    s = String(s);
+    if (s.length <= n) return s;
+    const m = s.match(/^(.*?)((?:\[[^\]]*\])+(?: \(deposed\))?)$/);
+    const base = m ? m[1] : s;
+    let suffix = m ? m[2] : "";
+    // The key gets whatever a short name leaves, and at least half; a long one keeps its end.
+    const budget = Math.min(suffix.length, Math.max(Math.floor(n / 2), n - base.length));
+    if (suffix.length > budget) suffix = suffix.slice(0, Math.max(1, budget - 3)) + "…" + suffix.slice(-2);
+    const room = n - suffix.length;
+    if (base.length <= room) return base + suffix;
+    const head = Math.ceil((room - 1) * 0.6), tail = room - 1 - head;
+    return base.slice(0, head) + "…" + (tail > 0 ? base.slice(-tail) : "") + suffix;
+  }
+
+
   function isDependency(e) {
     return e.kinds.some((k) => DEPENDENCY_KINDS.includes(k));
   }
@@ -576,6 +595,7 @@
     else if (isDim) classes.push("dim");
 
     const g = svg("g", { class: classes.join(" "), transform: `translate(${n.x},${n.y})`, tabindex: 0, role: "button", "aria-label": r.address, "data-address": r.address });
+    g.append(svg("title", { text: r.address }));
     g.append(svg("rect", { class: "box", width: NODE_W, height: NODE_H }));
     const bg = svg("circle", { class: "icon-bg", cx: 26, cy: NODE_H / 2, r: 15 });
     bg.style.fill = catColor(cat);
@@ -587,7 +607,7 @@
 
     const kind = (r.module ? moduleLabel(r.module) + " › " : "") + (r.mode === "data" ? "data · " : "") + typeLabel(r);
     g.append(svg("text", { class: "kind", x: 50, y: 26, text: truncate(kind, 32) }));
-    g.append(svg("text", { class: "name", x: 50, y: 45, text: truncate(displayName(r), 24) }));
+    g.append(svg("text", { class: "name", x: 50, y: 45, text: shortName(displayName(r), 25) }));
 
     let right = NODE_W - 12;
     const badge = ACTION_BADGE[r.action];
@@ -676,6 +696,13 @@
     applyTransform();
   }
 
+  // A mouse wheel moves in line or page steps, or in large whole-pixel steps with nothing
+  // sideways; a trackpad scrolls in small, often fractional pixels and often sideways too.
+  function isMouseWheel(ev, dx, dy) {
+    if (ev.deltaMode !== 0) return true;
+    return dx === 0 && Math.abs(dy) >= 40 && Number.isInteger(ev.deltaY);
+  }
+
   function zoomCentre(factor) {
     const b = $("graph").getBoundingClientRect();
     zoomAt(factor, b.width / 2, b.height / 2);
@@ -717,19 +744,33 @@
     };
     root.addEventListener("pointerup", end);
     root.addEventListener("pointercancel", end);
+    // Each input zooms the way it does elsewhere: a trackpad pinch (sent as ctrl+wheel with small
+    // steps) follows the fingers, a mouse wheel moves a fixed step per notch, and two-finger
+    // scrolling pans. Zooming always keeps the point under the pointer still.
     root.addEventListener("wheel", (ev) => {
       ev.preventDefault();
       const box = root.getBoundingClientRect();
-      if (ev.ctrlKey || ev.metaKey || Math.abs(ev.deltaY) > Math.abs(ev.deltaX)) {
-        zoomAt(Math.exp(-ev.deltaY * 0.0015), ev.clientX - box.left, ev.clientY - box.top);
+      const cx = ev.clientX - box.left, cy = ev.clientY - box.top;
+      const px = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? box.height : 1;
+      const dy = ev.deltaY * px, dx = ev.deltaX * px;
+      if (ev.ctrlKey || ev.metaKey) {
+        zoomAt(Math.exp(-dy * 0.01), cx, cy);
+      } else if (isMouseWheel(ev, dx, dy)) {
+        zoomAt(dy < 0 ? 1.2 : 1 / 1.2, cx, cy);
       } else {
         state.autoFit = false;
-        state.transform.x -= ev.deltaX;
+        state.transform.x -= dx;
+        state.transform.y -= dy;
         applyTransform();
       }
     }, { passive: false });
-    $("zoom-in").addEventListener("click", () => zoomCentre(1.25));
-    $("zoom-out").addEventListener("click", () => zoomCentre(0.8));
+    root.addEventListener("dblclick", (ev) => {
+      if (ev.target.closest(".node")) return;
+      const box = root.getBoundingClientRect();
+      zoomAt(ev.shiftKey ? 1 / 1.6 : 1.6, ev.clientX - box.left, ev.clientY - box.top);
+    });
+    $("zoom-in").addEventListener("click", () => zoomCentre(1.4));
+    $("zoom-out").addEventListener("click", () => zoomCentre(1 / 1.4));
     $("zoom-fit").addEventListener("click", () => fit());
     // Keep the whole graph in view as the window changes, until the person pans or zooms.
     new ResizeObserver(() => {
@@ -1911,7 +1952,7 @@
       const keys = {
         "/": () => search.focus(), "?": () => openHelp(true), Escape: () => select(null),
         f: () => fit(), g: () => setView("graph"), t: () => setView("table"), l: () => setView("runs"), e: () => setView("explore"),
-        "[": () => toggleSidebar(), "+": () => zoomCentre(1.25), "=": () => zoomCentre(1.25), "-": () => zoomCentre(0.8),
+        "[": () => toggleSidebar(), "+": () => zoomCentre(1.4), "=": () => zoomCentre(1.4), "-": () => zoomCentre(1 / 1.4),
         r: () => { if (state.info && state.info.reloadable) loadSnapshot(true); },
       };
       const fn = keys[ev.key];
