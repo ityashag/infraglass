@@ -37,6 +37,8 @@ const (
 	PhaseApplying   = "applying"
 	PhaseComplete   = "complete"
 	PhaseErrored    = "errored"
+	// PhaseUnchanged is a resource Terraform only refreshed: the run doesn't change it.
+	PhaseUnchanged = "unchanged"
 )
 
 // Limits that keep a long or noisy run bounded in memory.
@@ -212,6 +214,9 @@ func (r *Run) Apply(line []byte) {
 		st := r.resource(m.Change.Resource.Addr)
 		st.Action = m.Change.Action
 		st.Reason = m.Change.Reason
+		if st.Phase == PhaseUnchanged || st.Phase == PhaseRefreshing {
+			st.Phase = PhasePending
+		}
 	case m.Type == "diagnostic" && m.Diag != nil:
 		r.applyDiagnostic(m.Diag)
 	case m.Type == "change_summary" && m.Changes != nil:
@@ -257,8 +262,9 @@ func (r *Run) applyHook(typ string, h *hook, ts *time.Time) {
 			st.Phase = PhaseRefreshing
 		}
 	case "refresh_complete":
+		// Refreshed, and not (yet) part of the plan: a planned change makes it pending.
 		if st.Phase == PhaseRefreshing {
-			st.Phase = PhasePending
+			st.Phase = PhaseUnchanged
 		}
 	case "apply_start":
 		if r.Status == StatusPlanned {
@@ -429,7 +435,7 @@ func (s *ResourceStatus) addMessage(text string) {
 func (r *Run) Progress() map[string]int {
 	out := map[string]int{}
 	for _, st := range r.Resources {
-		if st.Action == "noop" || st.Action == "no-op" || st.Action == "read" {
+		if st.Action == "noop" || st.Action == "no-op" || st.Action == "read" || st.Phase == PhaseUnchanged {
 			continue
 		}
 		out[st.Phase]++

@@ -16,8 +16,8 @@ func TestSampleLoadsWithFindingsAndGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.Summary.Resources != 43 || snap.Summary.DataSources != 1 || snap.Summary.Modules != 1 {
-		t.Errorf("summary = %+v", snap.Summary)
+	if snap.Source != inventory.SourcePlan || snap.Summary.Resources != 44 || snap.Summary.DataSources != 1 || snap.Summary.Modules != 1 {
+		t.Errorf("source %s, summary = %+v", snap.Source, snap.Summary)
 	}
 	if snap.Summary.Findings["high"] == 0 {
 		t.Errorf("the sample should show high-severity findings")
@@ -46,6 +46,44 @@ func TestSampleLoadsWithFindingsAndGrants(t *testing.T) {
 	}
 }
 
+// The demo is a pull request, so its Review first card has to show what a reviewer would want
+// to catch: a data store replaced, admin access added, and a change made outside Terraform.
+func TestSamplePlanShowsWhatToReviewFirst(t *testing.T) {
+	snap, err := Source{}.Load(context.Background(), inventory.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, r := range snap.Risks {
+		got[r.Address+" "+r.Severity] = r.Message
+	}
+	for _, want := range []string{
+		"aws_dynamodb_table.items high",                 // replacing it destroys its data
+		"aws_iam_role_policy_attachment.api_admin high", // brings in AdministratorAccess
+		"aws_dynamodb_table.items medium",               // others depend on it
+		"aws_security_group.alb medium",                 // drift
+	} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("Review first is missing %q; got %v", want, got)
+		}
+	}
+	if len(snap.Drift) != 1 || snap.Drift[0].Address != "aws_security_group.alb" {
+		t.Errorf("drift = %+v", snap.Drift)
+	}
+	// The new attachment links to the role it's attached to, from the plan's configuration.
+	linked := false
+	for _, e := range snap.Edges {
+		linked = linked || e.From == "aws_iam_role_policy_attachment.api_admin" && e.To == "aws_iam_role.api"
+	}
+	if !linked {
+		t.Errorf("the new attachment isn't linked to aws_iam_role.api")
+	}
+	// Every resource the plan doesn't change is a no-op, so the apply plays only the changes.
+	if n := snap.Summary.Actions["no-op"]; n != snap.Summary.Resources-len(changes) {
+		t.Errorf("%d no-ops for %d resources and %d changes", n, snap.Summary.Resources, len(changes))
+	}
+}
+
 func TestScriptIsDeterministicAndOrdered(t *testing.T) {
 	start := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	a, err := Script(start)
@@ -53,7 +91,7 @@ func TestScriptIsDeterministicAndOrdered(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := Script(start)
-	if len(a) != len(b) || len(a) < 40 {
+	if len(a) != len(b) || len(a) < 20 {
 		t.Fatalf("script has %d and %d events", len(a), len(b))
 	}
 	for i := range a {
@@ -75,7 +113,7 @@ func TestFramesEndWithEveryResourceComplete(t *testing.T) {
 		t.Fatalf("%d frames", len(frames))
 	}
 	last := frames[len(frames)-1].Run
-	if last.Status != live.StatusSucceeded || last.Progress()[live.PhaseComplete] != 43 || len(last.Log) > 30 {
+	if last.Status != live.StatusSucceeded || last.Progress()[live.PhaseComplete] != len(changes) || len(last.Log) > 30 {
 		t.Errorf("last frame: status %s, progress %v, %d log lines", last.Status, last.Progress(), len(last.Log))
 	}
 	data, _ := json.Marshal(frames)

@@ -8,7 +8,7 @@ import (
 	"github.com/ityashag/infraglass/internal/report"
 )
 
-// Payload is the data the demo page plays: the sample stack and a recorded apply of it. The
+// Payload is the data the demo page plays: the sample plan and a recorded apply of it. The
 // page plays the frames itself from the moment it loads, so every visit, and every refresh,
 // watches the apply from the start. speed divides the time between frames (1 is real time).
 // The hosted demo and `infraglass demo` both serve it.

@@ -320,3 +320,31 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// Terraform refreshes every existing resource before it plans; only the ones it then changes
+// are part of the run.
+func TestRefreshedResourcesTheRunDoesntChangeAreUnchanged(t *testing.T) {
+	run := NewRun("r", nil)
+	for _, l := range []string{
+		`{"type":"version","ui":"1.3"}`,
+		`{"type":"refresh_start","hook":{"resource":{"addr":"a.kept"}}}`,
+		`{"type":"refresh_complete","hook":{"resource":{"addr":"a.kept"}}}`,
+		`{"type":"refresh_start","hook":{"resource":{"addr":"a.changed"}}}`,
+		`{"type":"refresh_complete","hook":{"resource":{"addr":"a.changed"}}}`,
+		`{"type":"planned_change","change":{"resource":{"addr":"a.changed"},"action":"update"}}`,
+		`{"type":"apply_start","hook":{"resource":{"addr":"a.changed"},"action":"update"}}`,
+		`{"type":"apply_complete","hook":{"resource":{"addr":"a.changed"},"action":"update","id_key":"id","id_value":"x"}}`,
+		`{"type":"change_summary","changes":{"change":1,"operation":"apply"}}`,
+	} {
+		run.Apply([]byte(l))
+	}
+	if got := run.Resources["a.kept"].Phase; got != PhaseUnchanged {
+		t.Errorf("refreshed-only resource phase = %q, want %q", got, PhaseUnchanged)
+	}
+	if got := run.Resources["a.changed"].Phase; got != PhaseComplete {
+		t.Errorf("changed resource phase = %q, want complete", got)
+	}
+	if p := run.Progress(); p[PhaseComplete] != 1 || len(p) != 1 {
+		t.Errorf("progress = %v, want only the changed resource, complete", p)
+	}
+}

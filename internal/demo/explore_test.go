@@ -1,7 +1,6 @@
 package demo
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -10,7 +9,9 @@ import (
 
 func sample(t *testing.T) *inventory.Snapshot {
 	t.Helper()
-	snap, err := Source{}.Load(context.Background(), inventory.Options{})
+	// The explorers are checked on the sample state the demo's plan is built on: the plan
+	// leaves some of its values unknown until apply, as a real one would.
+	snap, err := inventory.Load(awsState, inventory.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +137,7 @@ func TestDynamoExplorer(t *testing.T) {
 	if len(tb.GSIs) != 1 || tb.GSIs[0].HashKey.Name != "status" || tb.GSIs[0].Projection != "INCLUDE" || len(tb.LSIs) != 1 {
 		t.Errorf("indexes = %+v / %+v", tb.GSIs, tb.LSIs)
 	}
-	if tb.TTL != "expires_at" || !tb.PITR || !tb.DeletionProtection || tb.Encryption != "AWS KMS" || len(tb.Findings) != 0 {
+	if tb.TTL != "expires_at" || !tb.PITR || tb.DeletionProtection || tb.Encryption != "AWS KMS" || len(tb.Findings) != 1 || tb.Findings[0].Rule != "no-deletion-protection" {
 		t.Errorf("settings = ttl %q pitr %v dp %v enc %q findings %v", tb.TTL, tb.PITR, tb.DeletionProtection, tb.Encryption, tb.Findings)
 	}
 	if tb.Stream == nil || len(tb.Stream.Consumers) != 1 || !strings.Contains(tb.Stream.Consumers[0], "demo-stream-worker") {

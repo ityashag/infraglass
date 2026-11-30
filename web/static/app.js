@@ -11,6 +11,7 @@
   const NODE_H = 64;
   const GAP_X = 96;
   const GAP_Y = 18;
+  const LEAD = 14; // the straight run into a node at the end of a link
   const SVG_NS = "http://www.w3.org/2000/svg";
   const BIG_GRAPH = 600;
   const DEPENDENCY_KINDS = ["reference", "depends_on"];
@@ -306,8 +307,10 @@
 
   // ---------- live overlay ----------
 
+  // A resource the run only refreshed isn't part of it: it shows as it is, not as waiting.
   function liveStatus(addr) {
-    return state.run && state.run.resources ? state.run.resources[addr] : undefined;
+    const st = state.run && state.run.resources ? state.run.resources[addr] : undefined;
+    return st && st.phase !== "unchanged" ? st : undefined;
   }
 
   function isNoop(action) {
@@ -494,6 +497,8 @@
     root.replaceChildren();
     const resources = visibleResources();
     const empty = $("empty");
+    const zoom = document.querySelector("#graph-view .zoom");
+    if (zoom) zoom.hidden = !resources.length;
     if (!resources.length) {
       empty.hidden = false;
       empty.replaceChildren(emptyMessage());
@@ -555,12 +560,14 @@
   // edgePorts spreads the edges leaving and entering each node along its side, ordered by where
   // the other end is, so arrowheads don't stack on one point and lines don't cross at the node.
   function edgePorts(edges, layout) {
-    const outs = new Map(), ins = new Map();
+    const outs = new Map(), ins = new Map(), sides = new Map();
     const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
     for (const e of edges) {
       const ends = edgeEnds(e, layout);
-      if (!ends || ends[1].x <= ends[0].x + NODE_W + 10) continue; // loops keep their own route
-      push(outs, ends[0], { e, other: ends[1] });
+      if (!ends) continue;
+      if (sameColumn(ends)) push(sides, ends[0], { e, other: ends[1] }); // leaves by the left side
+      else if (ends[1].x <= ends[0].x + NODE_W + 10) continue; // a link back keeps its own route
+      else push(outs, ends[0], { e, other: ends[1] });
       push(ins, ends[1], { e, other: ends[0] });
     }
     const ports = new Map();
@@ -575,6 +582,7 @@
     };
     spread(outs, "out");
     spread(ins, "in");
+    spread(sides, "side");
     return ports;
   }
 
@@ -588,8 +596,17 @@
     const x2 = end.x, y2 = end.y + (port && port.in !== undefined ? port.in : NODE_H / 2);
     let d;
     if (x2 > x1 + 10) {
-      const dx = Math.max(40, (x2 - x1) / 2);
-      d = `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+      // The curve ends in a short straight run, so the arrowhead sits in line with it even when
+      // the line comes in steeply.
+      const lead = Math.min(LEAD, (x2 - x1) / 3), xe = x2 - lead;
+      const dx = Math.max(40, (xe - x1) / 2);
+      d = `M${x1},${y1} C${x1 + dx},${y1} ${xe - dx},${y2} ${xe},${y2} L${x2},${y2}`;
+    } else if (sameColumn(ends)) {
+      // Both in one column: a bow out to the left, so the line doesn't run through the nodes
+      // between them, and the arrow comes in from the left like every other.
+      const ya = start.y + (port && port.side !== undefined ? port.side : NODE_H / 2);
+      const bow = 22 + Math.min(30, Math.abs(y2 - ya) * 0.06), xe = end.x - LEAD;
+      d = `M${start.x},${ya} C${start.x - bow},${ya} ${xe - bow},${y2} ${xe},${y2} L${end.x},${y2}`;
     } else {
       // Same or an earlier column: loop around underneath.
       const sx = start.x + NODE_W / 2, sy = start.y + NODE_H;
@@ -597,11 +614,20 @@
       const drop = 40 + Math.abs(sx - ex) * 0.08;
       d = `M${sx},${sy} C${sx},${Math.max(sy, ey) + drop} ${ex},${Math.max(sy, ey) + drop} ${ex},${ey}`;
     }
-    const markerId = hot ? "arrow-hot" : cls === "grants" ? "arrow-grants" : "arrow";
+    // A highlighted access line stays orange, so its arrowhead does too.
+    const markerId = cls === "grants" ? "arrow-grants" : hot ? "arrow-hot" : "arrow";
     return svg("path", {
       class: `edge ${cls}${hot ? " hot" : ""}${selected && !hot ? " dim" : ""}`, d, "marker-end": `url(#${markerId})`,
       "data-from": e.from, "data-to": e.to,
     }, svg("title", { text: edgeTitle(e) }));
+  }
+
+  function sameColumn(ends) {
+    return Math.abs(ends[0].x - ends[1].x) < 1;
+  }
+
+  function markerFor(p) {
+    return p.classList.contains("grants") ? "arrow-grants" : p.classList.contains("hot") ? "arrow-hot" : "arrow";
   }
 
   function edgeTitle(e) {
@@ -707,11 +733,16 @@
 
   function highlight(addr, on) {
     if (state.selected) return;
+    const raise = [];
     for (const p of $("graph").querySelectorAll(".edge")) {
       const touches = p.dataset.from === addr || p.dataset.to === addr;
       p.classList.toggle("hot", on && touches);
       p.classList.toggle("dim", on && !touches);
+      // The arrowhead takes the line's colour, and a highlighted line goes on top.
+      p.setAttribute("marker-end", `url(#${markerFor(p)})`);
+      if (on && touches) raise.push(p);
     }
+    for (const p of raise) p.parentNode.append(p);
   }
 
   function emptyMessage() {
@@ -938,7 +969,10 @@
         el("td", null, worst ? el("span", { class: `pill ${worst}`, text: `${r.findings.length} · ${worst}` }) : ""),
         el("td", { text: linkCount.get(r.address) || 0 })));
     }
-    if (!list.length) rows.append(el("tr", null, el("td", { colspan: 7, class: "muted", text: "No resources match." })));
+    if (!list.length) {
+      const text = state.snap && !state.snap.resources.length ? "Nothing has been applied here yet." : "No resources match the search or filters.";
+      rows.append(el("tr", null, el("td", { colspan: 7, class: "muted", text })));
+    }
   }
 
   // ---------- timeline ----------
@@ -955,7 +989,7 @@
     }
     const start = run.started ? Date.parse(run.started) : null;
     const updated = run.updated ? Date.parse(run.updated) : start;
-    const rows = (run.order || []).map((addr) => run.resources[addr]).filter((st) => st && !isNoop(st.action));
+    const rows = (run.order || []).map((addr) => run.resources[addr]).filter((st) => st && !isNoop(st.action) && st.phase !== "unchanged");
     rows.sort((a, b) => (a.started ? Date.parse(a.started) : Infinity) - (b.started ? Date.parse(b.started) : Infinity) || a.address.localeCompare(b.address));
     const endOf = (st) => (st.ended ? Date.parse(st.ended) : st.started ? Math.max(updated, Date.parse(st.started)) : null);
     let last = updated || 0;
@@ -1028,6 +1062,13 @@
   function renderRuns() {
     const view = $("runs-view");
     view.replaceChildren();
+    if (!state.runs.length) {
+      view.append(el("div", { class: "runs-empty" }, el("div", { class: "empty-card" },
+        el("h3", { text: "No runs recorded yet" }),
+        el("p", { class: "muted", text: "Pipe a Terraform command into infraglass record and its runs appear here: a timeline per resource, the full log, and how the apply went against the plan." }),
+        el("pre", { text: "terraform plan -out=tfplan\nterraform apply -json tfplan | infraglass record" }))));
+      return;
+    }
     const list = el("div", { class: "runs-list" }, el("div", { class: "runs-list-head", text: `Runs · ${state.runs.length}` }));
     const runs = state.runs.slice().reverse();
     if (!runs.length) list.append(el("p", { class: "muted small pad", text: "No runs yet. Pipe an apply into infraglass record and it appears here." }));
@@ -1285,6 +1326,7 @@
     const badChecks = (s.checks || []).filter((c) => c.status !== "pass");
     if (risks.length || (s.drift || []).length || badChecks.length) {
       const rc = card("Review first", el("span", { class: "muted", text: `${risks.length}` }));
+      rc.dataset.card = "review";
       for (const r of risks.slice(0, 8)) {
         rc.append(sideRow({
           cls: "finding-row", onClick: () => { if (r.address && findResource(r.address)) select(r.address); },
@@ -1310,6 +1352,7 @@
     for (const r of resources) for (const f of r.findings || []) findings.push({ ...f, address: r.address });
     findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || a.address.localeCompare(b.address));
     const fcard = card("Access findings", findings.length ? el("span", { class: "muted", text: `${findings.length}` }) : null);
+    fcard.dataset.card = "findings";
     if (!findings.length) {
       fcard.append(el("div", { class: "ok", text: "✓ No risky policy statements found" }));
     } else {
@@ -1330,7 +1373,7 @@
     for (const r of resources) { const c = categoryOf(r); cats.set(c, (cats.get(c) || 0) + 1); }
     const catList = [...cats.entries()].sort((a, b) => b[1] - a[1]);
     const maxCat = Math.max(1, ...catList.map(([, n]) => n));
-    side.append(card("Services", null, catList.map(([c, n]) => sideRow({
+    if (catList.length) side.append(card("Services", null, catList.map(([c, n]) => sideRow({
       active: state.filters.category === c, onClick: () => setFilter("category", c),
       lead: iconBadge(c, "side-icon"), name: CATEGORY_LABEL[c], count: n, meter: [n / maxCat, catColor(c)],
     }))));
@@ -1726,7 +1769,9 @@
       s.terraform_version ? el("span", { class: "tfv", text: `Terraform ${s.terraform_version}` }) : "",
       state.info.masked ? el("span", { class: "tag masked", title: "AWS account IDs are masked. Start with --show-account-ids to show them.", text: "IDs masked" }) : "");
     const notes = $("notes");
-    const all = (s.notes || []).concat(s.error ? [`Reload failed: ${s.error}. Showing the last good snapshot.`] : []);
+    // With nothing to show, the page's own empty message says so; the notes would repeat it.
+    const nothing = !s.resources.length && !ghostResources().length;
+    const all = (nothing ? [] : s.notes || []).concat(s.error ? [`Reload failed: ${s.error}. Showing the last good snapshot.`] : []);
     notes.hidden = !all.length;
     notes.replaceChildren(...all.map((n) => el("p", { text: n })));
     $("reload").disabled = !state.info.reloadable;
@@ -1746,10 +1791,16 @@
     select.value = state.runChoice;
     const run = state.run;
     const dot = $("live-dot"), title = $("live-title"), sub = $("live-sub"), bar = $("progress-bar");
+    // Before any run there's nothing to measure, pick or read: just say how to record one.
+    footer.classList.toggle("idle", !run);
     if (!run) {
       dot.className = "dot";
-      title.textContent = "Waiting for a run";
-      sub.textContent = state.info.live_error ? ` · ${state.info.live_error}` : " · pipe an apply into infraglass record";
+      // The demo pauses between replays of its apply.
+      const replaying = STATIC && STATIC.payload && STATIC.payload.frames.length;
+      title.textContent = replaying ? "About to apply this plan" : "No runs yet";
+      sub.textContent = replaying ? " · the demo replays the apply from the start"
+        : state.info.live_error ? ` · ${state.info.live_error}` : " · to watch an apply here: terraform apply -json tfplan | infraglass record";
+      $("log").hidden = true;
       sub.title = state.info.live_path || "";
       bar.style.width = "0";
       $("live-counts").textContent = "";
@@ -1783,7 +1834,7 @@
   function progressOf(run) {
     const p = { done: 0, total: 0, applying: 0, errored: 0 };
     for (const st of Object.values(run.resources || {})) {
-      if (isNoop(st.action)) continue;
+      if (isNoop(st.action) || st.phase === "unchanged") continue;
       p.total++;
       if (st.phase === "complete") p.done++;
       if (st.phase === "applying") p.applying++;
@@ -1892,6 +1943,7 @@
       render();
       // A shared link to a resource opens on that resource, readable.
       if (linked && state.view === "graph") requestAnimationFrame(() => centreOn(linked));
+      if (first) maybeOfferTour();
       if (reload) toast(`Reloaded ${snap.resources.length} resources`);
     } catch (err) {
       showError(err);
@@ -1995,6 +2047,204 @@
 
   // ---------- wiring ----------
 
+  // ---------- guide ----------
+  // A short tour for someone new: each step highlights one part of the page and says what it's
+  // for. Steps that point at something this page doesn't show (no live runs, a hidden sidebar)
+  // are skipped or shown without a highlight. A first visit gets a prompt, once per browser.
+
+  const TOUR_KEY = "infraglass.tour";
+  const tour = { steps: [], i: 0, viewBefore: null, sidebarBefore: true };
+
+  // tourExamples picks real examples from what's loaded, so the guide can explain an actual
+  // finding, role and resource policy instead of describing them in general.
+  function tourExamples() {
+    const snap = state.snap || {};
+    const findings = [];
+    for (const r of snap.resources || []) for (const f of r.findings || []) findings.push({ ...f, address: r.address });
+    findings.sort((x, y) => severityRank(y.severity) - severityRank(x.severity) || x.address.localeCompare(y.address));
+    const iam = (snap.insights || {}).iam;
+    const roles = iam ? iam.roles : [];
+    // The best example shows the whole chain: who assumes it, what runs as it, what it reaches.
+    const score = (r) => Math.min(r.can_access.length, 3) * 3 + (r.used_by.length ? 3 : 0) + (r.trusted_by.length ? 2 : 0) + ((r.findings || []).length ? 2 : 0);
+    let role = null;
+    for (const r of roles) if (!role || score(r) > score(role)) role = r;
+    const rps = iam ? iam.resource_policies : [];
+    return { finding: findings[0], findings: findings.length, role, roleIndex: roles.indexOf(role), rp: rps.find((p) => p.public) || rps[0] };
+  }
+
+  const short = (addr) => addr.split(".").slice(-2).join(".");
+  const list = (xs, n = 3) => (xs.length > n ? `${xs.slice(0, n).join(", ")} and ${xs.length - n} more` : xs.join(", ").replace(/, ([^,]*)$/, " and $1"));
+
+  function exploreIAM() {
+    state.exploreTab = "iam";
+    if (state.view === "explore") renderExplore();
+  }
+
+  function tourSteps() {
+    const demo = state.info && state.info.static === "demo";
+    const plan = state.snap && state.snap.source === "plan";
+    const ex = tourExamples();
+    const steps = [
+      { title: "What Infraglass answers", text: [demo ? "This demo is a pull request against a sample AWS stack, every ID made up, and its apply playing. " : "",
+        "Before you apply a Terraform change, it answers: is this change safe, which IAM policies give away too much, who can assume each role and what it reaches, and what breaks if a resource goes. This guide shows each answer on the stack in front of you."] },
+      { target: "#source", title: "Get it for your project", text: ["In your Terraform directory:",
+        { cmd: "terraform plan -out=tfplan\ninfraglass serve --plan-file tfplan" },
+        "For what's already deployed, run infraglass serve. It reads Terraform's own JSON, changes nothing, and nothing leaves your machine."] },
+      { sidebar: true, target: '[data-card="review"]', fallback: "#sidebar", title: "Is this change safe to apply?", text: [
+        "Review first ranks what a plan puts at risk: databases and buckets replaced or deleted, resources other things depend on, failed checks and drift.",
+        plan ? " Click a row to see the resource." : " It appears when you open a plan; this page shows a deployed state, so it isn't here."] },
+    ];
+    if (ex.finding) {
+      const f = ex.finding;
+      steps.push({ sidebar: true, target: '[data-card="findings"]', fallback: "#sidebar", title: "Access findings: policies that give away too much", text: [
+        `Infraglass reads every IAM policy in the ${plan ? "plan" : "state"}, statement by statement, and lists the risky ones, worst first. ${ex.findings > 1 ? `There are ${ex.findings} here. ` : ""}The top one:`,
+        { cmd: `${f.severity.toUpperCase()}  ${f.message}\n${f.address}` },
+        `It's ${f.severity} because ${findingWhy(f)}. Click a row to open the resource on its Access tab, with the exact statement highlighted.`] });
+    } else {
+      steps.push({ sidebar: true, target: '[data-card="findings"]', fallback: "#sidebar", title: "Access findings", text: [
+        "Infraglass reads every IAM policy statement by statement and lists the risky ones here: admin access, wildcards on every resource, anyone allowed in, and ports open to the internet. None were found in what's loaded."] });
+    }
+    if (ex.role) {
+      const r = ex.role;
+      const who = r.trusted_by.map((p) => `${p.kind === "Service" ? "the service" : p.kind} ${p.value}`);
+      const reach = r.can_access.map((c) => `${short(c.address)} (${c.actions})`);
+      steps.push({ view: "explore", prepare: exploreIAM, role: ex.roleIndex, target: "#explore-view details.role", title: "IAM roles: who gets in, and what they reach", text: [
+        `Identity and access lists every role. Take ${r.name || short(r.address)}:`,
+        { cmd: [`Assumed by  ${who.length ? list(who) : "nobody in this state"}`,
+          `Runs        ${r.used_by.length ? list(r.used_by.map(short)) : "nothing in this state"}`,
+          `Can reach   ${reach.length ? list(reach, 2) : "nothing named by its policies"}`].join("\n") },
+        "So anything that can assume the role, or runs as it, can do all of that. It shows what the policies say; it doesn't evaluate SCPs, permission boundaries or conditions."] });
+    }
+    if (ex.rp) {
+      const p = ex.rp;
+      steps.push({ view: "explore", prepare: exploreIAM, target: "#explore-view .xcard:last-child", title: "Resource policies: who can reach your data", text: [
+        "Buckets, queues, keys and topics carry their own policies, which let principals in from outside the role list. For example:",
+        { cmd: `${short(p.address)}${p.public ? "  PUBLIC" : ""}\nAllows  ${list(p.principals.map((x) => (x.kind === "*" ? "anyone (*)" : `${x.kind} ${x.value}`)))}` },
+        p.public ? "Public means any AWS account, or anyone at all, matches the policy." : "Each principal is linked to its resource when it's in the same state."] });
+    }
+    steps.push(
+      { view: "graph", target: "#graph-view", title: "What breaks if this goes?", text: [
+        "Click any resource for its blast radius: everything that depends on it, directly or not, plus its settings and policies. Pinch or scroll to zoom."] },
+      { view: "graph", target: "#export", title: "Block risky changes in CI", text: ["Add this to a pipeline. It exits 3 when a gate fails, and writes a comment for the pull request:",
+        { cmd: "infraglass check --plan-file tfplan \\\n  --fail-on high-finding,delete \\\n  --markdown summary.md" },
+        "To share a review, infraglass export makes a one-file HTML report."] },
+      { view: "runs", target: "#runs-view", title: "Watch an apply", text: ["Pipe an apply into Infraglass to see each resource build live, with a searchable log:",
+        { cmd: "terraform apply -json tfplan | infraglass record" }] },
+      { target: "#guide-toggle", title: "That's it", text: ["Press Guide to see this again, or ? for keyboard shortcuts."] },
+    );
+    return steps;
+  }
+
+  // findingWhy says, in a few words, why a finding's rule matters.
+  function findingWhy(f) {
+    const m = `${f.rule} ${f.message}`.toLowerCase();
+    if (/administrator|admin|every action on every/.test(m)) return "anyone who gets this identity can do anything in the account, including granting themselves more";
+    if (/poweruser/.test(m)) return "it allows every action except managing IAM, which still covers deleting data in every service";
+    if (/principal \*|anyone|public/.test(m)) return "the policy lets in any AWS account, or anyone, with no condition to narrow it";
+    if (/0\.0\.0\.0\/0|::\/0|internet/.test(m)) return "the port is reachable from the whole internet";
+    if (/passrole/.test(m)) return "passing roles lets the holder hand a more powerful role to a service and act through it";
+    if (/every resource|resource \*|"\*"/.test(m)) return "the action isn't limited to the resources that need it";
+    if (/every .* action|:\*/.test(m)) return "it grants a whole service's actions instead of the few that are needed";
+    return "the statement grants more than its resource needs";
+  }
+
+  function startTour() {
+    hideTourHint(true);
+    tour.steps = tourSteps();
+    tour.i = 0;
+    tour.viewBefore = state.view;
+    tour.sidebarBefore = !$("sidebar").classList.contains("collapsed");
+    $("tour").hidden = false;
+    showTourStep();
+  }
+
+  function endTour() {
+    $("tour").hidden = true;
+    rememberTour();
+    if (tour.viewBefore && state.view !== tour.viewBefore) setView(tour.viewBefore);
+    if (tour.sidebarBefore === $("sidebar").classList.contains("collapsed")) toggleSidebar(tour.sidebarBefore, false);
+    $("guide-toggle").focus();
+  }
+
+  function showTourStep() {
+    const step = tour.steps[tour.i], last = tour.i === tour.steps.length - 1;
+    if (step.prepare) step.prepare();
+    if (step.view && state.view !== step.view) setView(step.view);
+    // Show the sidebar for its steps; where it floats over the page, hide it for the others.
+    const side = $("sidebar"), floats = getComputedStyle(side).position === "absolute";
+    const want = step.sidebar ? true : floats ? false : tour.sidebarBefore;
+    if (want === side.classList.contains("collapsed")) toggleSidebar(want, false);
+    const t = tourElement(step);
+    if (t && t.tagName === "DETAILS") t.open = true;
+    if (t) t.scrollIntoView({ block: "nearest" });
+    $("tour-step").textContent = `${tour.i + 1} of ${tour.steps.length}`;
+    $("tour-title").textContent = step.title;
+    $("tour-text").replaceChildren(...step.text.filter((t) => t !== "").map((t) => (typeof t === "string" ? document.createTextNode(t) : t.cmd ? el("pre", { class: "tour-cmd", text: t.cmd }) : el("code", { text: t.code }))));
+    $("tour-back").hidden = tour.i === 0;
+    $("tour-next").textContent = last ? "Done" : "Next";
+    requestAnimationFrame(placeTour);
+    $("tour-next").focus();
+  }
+
+  function tourElement(step) {
+    if (!step.target) return null;
+    if (step.role !== undefined && step.role >= 0) return document.querySelectorAll(step.target)[step.role] || null;
+    return document.querySelector(step.target);
+  }
+
+  function tourTarget() {
+    const step = tour.steps[tour.i];
+    const t = step && (tourElement(step) || (step.fallback && document.querySelector(step.fallback)));
+    const r = t && t.getBoundingClientRect();
+    return r && r.width && r.height ? r : null;
+  }
+
+  // placeTour puts the highlight round the step's target and the card beside it: below, above,
+  // right or left, wherever it fits, or over a target too big to sit beside.
+  function placeTour() {
+    if ($("tour").hidden) return;
+    const spot = $("tour-spot"), card = $("tour-card"), r = tourTarget();
+    const pad = 6, gap = 12, m = 12, W = innerWidth, H = innerHeight, cw = card.offsetWidth, ch = card.offsetHeight;
+    let top, left;
+    if (!r) {
+      spot.className = "tour-spot none";
+      Object.assign(spot.style, { top: `${H / 2}px`, left: `${W / 2}px`, width: "0px", height: "0px" });
+      top = (H - ch) / 2;
+      left = (W - cw) / 2;
+    } else {
+      spot.className = "tour-spot";
+      const x = Math.max(m / 2, r.left - pad), y = Math.max(m / 2, r.top - pad);
+      const w = Math.min(W - m / 2, r.right + pad) - x, h = Math.min(H - m / 2, r.bottom + pad) - y;
+      Object.assign(spot.style, { top: `${y}px`, left: `${x}px`, width: `${w}px`, height: `${h}px` });
+      const right = x + w + gap + cw <= W - m && [y, x + w + gap];
+      const leftSide = x - gap - cw >= m && [y, x - gap - cw];
+      const below = y + h + gap + ch <= H - m && [y + h + gap, x];
+      const above = y - gap - ch >= m && [y - gap - ch, x];
+      const order = w < W * 0.45 ? [right, leftSide, below, above] : [below, above, right, leftSide];
+      // A target that fills the screen: the bottom-right corner covers the least of it.
+      [top, left] = order.find(Boolean) || [H - ch - m, W - cw - m];
+    }
+    card.style.top = `${Math.min(Math.max(m, top), H - ch - m)}px`;
+    card.style.left = `${Math.min(Math.max(m, left), W - cw - m)}px`;
+  }
+
+  function tourSeen() {
+    try { return localStorage.getItem(TOUR_KEY) !== null; } catch { return false; }
+  }
+
+  function rememberTour() {
+    try { localStorage.setItem(TOUR_KEY, "seen"); } catch { /* a private window keeps nothing */ }
+  }
+
+  function maybeOfferTour() {
+    if (!tourSeen()) $("tour-hint").hidden = false;
+  }
+
+  function hideTourHint(remember) {
+    $("tour-hint").hidden = true;
+    if (remember) rememberTour();
+  }
+
   function openHelp(open) {
     $("help").hidden = !open;
     if (open) $("help-close").focus();
@@ -2024,6 +2274,16 @@
       try { await navigator.clipboard.writeText(state.selected || ""); toast("Address copied"); } catch { toast("Couldn't copy the address", "failed"); }
     });
     $("help-toggle").addEventListener("click", () => openHelp(true));
+    $("guide-toggle").addEventListener("click", startTour);
+    $("tour-next").addEventListener("click", () => {
+      if (tour.i >= tour.steps.length - 1) endTour();
+      else { tour.i++; showTourStep(); }
+    });
+    $("tour-back").addEventListener("click", () => { if (tour.i > 0) { tour.i--; showTourStep(); } });
+    $("tour-skip").addEventListener("click", endTour);
+    $("tour-hint-start").addEventListener("click", startTour);
+    $("tour-hint-dismiss").addEventListener("click", () => hideTourHint(true));
+    addEventListener("resize", () => requestAnimationFrame(placeTour));
     $("help-close").addEventListener("click", () => openHelp(false));
     $("help").addEventListener("click", (ev) => { if (ev.target === $("help")) openHelp(false); });
     for (const b of $("tabs").querySelectorAll("button")) b.addEventListener("click", () => { state.tab = b.dataset.tab; renderPanel(); });
@@ -2040,6 +2300,15 @@
     });
     document.addEventListener("keydown", (ev) => {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      // During the tour: arrows move, Esc leaves, and the page's own shortcuts wait.
+      if (!$("tour").hidden) {
+        if (ev.key === "Escape") endTour();
+        else if (ev.key === "ArrowRight") $("tour-next").click();
+        else if (ev.key === "ArrowLeft" && !$("tour-back").hidden) $("tour-back").click();
+        else return;
+        ev.preventDefault();
+        return;
+      }
       if (ev.key === "Escape" && !$("help").hidden) { openHelp(false); return; }
       if (ev.target.matches("input, select, textarea")) return;
       const keys = {
