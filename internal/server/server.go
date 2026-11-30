@@ -11,7 +11,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -91,13 +91,15 @@ func New(cfg Config) (*Server, error) {
 	return s, nil
 }
 
-// NewToken returns a random URL-safe token.
+// NewToken returns a random token of 48 hex digits (192 bits). Letters and digits only: chat
+// apps, Markdown and some terminals drop a trailing "_" or "-" when they turn a URL into a link,
+// which would break the link the viewer prints.
 func NewToken() (string, error) {
 	b := make([]byte, 24)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
+	return hex.EncodeToString(b), nil
 }
 
 // Token is the session token the first page load must carry.

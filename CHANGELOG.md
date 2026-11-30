@@ -26,6 +26,8 @@ Found by running Infraglass on the official terraform-aws-modules examples (docs
   arrow could be covered by another; arrowheads also grew with line thickness.
 - Run notices piled up when runs finished quickly: a repeated notice now shows a count, at most
   three show at once, and a click dismisses one.
+- Session tokens are now 48 hex digits. They could end in `_` or `-`, which chat apps, Markdown
+  and some terminals drop when they turn a URL into a link, so a pasted link was refused.
 - `infraglass demo` now plays exactly like the hosted demo: the page plays the recorded apply
   from the moment it loads, so a refresh watches it from the start, instead of joining a replay
   the server was already running.

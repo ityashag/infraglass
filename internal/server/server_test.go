@@ -271,3 +271,15 @@ func TestStaticDemoServesItsPageAndDataOnlyWithTheToken(t *testing.T) {
 		t.Errorf("/data.json was served without the session token")
 	}
 }
+
+func TestTokensAreOnlyLettersAndDigits(t *testing.T) {
+	for range 200 {
+		tok, err := NewToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tok) != 48 || strings.Trim(tok, "0123456789abcdef") != "" {
+			t.Fatalf("token %q isn't 48 hex digits; a trailing _ or - gets dropped from pasted links", tok)
+		}
+	}
+}
