@@ -527,8 +527,11 @@
       for (const a of impact.down.keys()) related.add(a);
       for (const a of impact.up.keys()) related.add(a);
     }
-    for (const e of edges) {
-      const path = edgePath(e, layout, selected);
+    // Highlighted edges go last, so nothing covers them or their arrowheads.
+    const ports = edgePorts(edges, layout);
+    const isHot = (e) => selected && (e.from === selected || e.to === selected);
+    for (const e of [...edges.filter((x) => !isHot(x)), ...edges.filter(isHot)]) {
+      const path = edgePath(e, layout, selected, ports.get(e));
       if (path) edgeLayer.append(path);
     }
     for (const [addr, n] of layout.nodes) {
@@ -541,17 +544,48 @@
     applyTransform();
   }
 
-  function edgePath(e, layout, selected) {
-    const dep = layout.nodes.get(e.to);
-    const user = layout.nodes.get(e.from);
+  // Dependencies flow from the foundation (left) to what uses it; grants from the grantee to
+  // what it can reach.
+  function edgeEnds(e, layout) {
+    const dep = layout.nodes.get(e.to), user = layout.nodes.get(e.from);
     if (!dep || !user) return null;
+    return edgeClass(e) === "grants" ? [user, dep] : [dep, user];
+  }
+
+  // edgePorts spreads the edges leaving and entering each node along its side, ordered by where
+  // the other end is, so arrowheads don't stack on one point and lines don't cross at the node.
+  function edgePorts(edges, layout) {
+    const outs = new Map(), ins = new Map();
+    const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    for (const e of edges) {
+      const ends = edgeEnds(e, layout);
+      if (!ends || ends[1].x <= ends[0].x + NODE_W + 10) continue; // loops keep their own route
+      push(outs, ends[0], { e, other: ends[1] });
+      push(ins, ends[1], { e, other: ends[0] });
+    }
+    const ports = new Map();
+    const spread = (m, side) => {
+      for (const list of m.values()) {
+        list.sort((a, b) => a.other.y - b.other.y || a.other.x - b.other.x);
+        list.forEach(({ e }, i) => {
+          const y = NODE_H * (0.22 + 0.56 * ((i + 1) / (list.length + 1)));
+          ports.set(e, { ...(ports.get(e) || {}), [side]: list.length === 1 ? NODE_H / 2 : y });
+        });
+      }
+    };
+    spread(outs, "out");
+    spread(ins, "in");
+    return ports;
+  }
+
+  function edgePath(e, layout, selected, port) {
+    const ends = edgeEnds(e, layout);
+    if (!ends) return null;
     const cls = edgeClass(e);
     const hot = selected && (e.from === selected || e.to === selected);
-    // Dependencies flow from the foundation (left) to what uses it; grants from the grantee to
-    // what it can reach.
-    const [start, end] = cls === "grants" ? [user, dep] : [dep, user];
-    const x1 = start.x + NODE_W, y1 = start.y + NODE_H / 2;
-    const x2 = end.x, y2 = end.y + NODE_H / 2;
+    const [start, end] = ends;
+    const x1 = start.x + NODE_W, y1 = start.y + (port && port.out !== undefined ? port.out : NODE_H / 2);
+    const x2 = end.x, y2 = end.y + (port && port.in !== undefined ? port.in : NODE_H / 2);
     let d;
     if (x2 > x1 + 10) {
       const dx = Math.max(40, (x2 - x1) / 2);
@@ -576,7 +610,8 @@
   }
 
   function marker(id, cls) {
-    return svg("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
+    // A fixed size in graph units, so thick and highlighted lines don't get oversized arrowheads.
+    return svg("marker", { id, viewBox: "0 0 10 10", refX: 9, refY: 5, markerUnits: "userSpaceOnUse", markerWidth: 9, markerHeight: 9, orient: "auto-start-reverse" },
       svg("path", { d: "M0,0 L10,5 L0,10 z", class: cls }));
   }
 
