@@ -1,0 +1,36 @@
+# What Infraglass should find in plan_create.json: everything new, including the load balancer,
+# database and HTTP API that are only ever planned. IDs and ARNs are unknown until apply, so a
+# correct tool has to follow the configuration's references to place and classify things.
+# Written by hand from testdata/terraform/aws/main.tf. Format: see state.txt.
+categories: actions subnet placed finding risk
+
+actions create=66
+
+subnet module.network.aws_subnet.public[0] public
+subnet module.network.aws_subnet.public[1] public
+subnet module.network.aws_subnet.private[0] private
+subnet module.network.aws_subnet.private[1] private
+placed aws_instance.bastion module.network.aws_subnet.public[0]
+placed aws_lambda_function.api module.network.aws_subnet.private[0]
+placed aws_lambda_function.api module.network.aws_subnet.private[1]
+placed module.network.aws_nat_gateway.main module.network.aws_subnet.public[0]
+placed aws_lb.api[0] module.network.aws_subnet.public[0]
+placed aws_lb.api[0] module.network.aws_subnet.public[1]
+placed aws_db_instance.main[0] module.network.aws_subnet.private[0]
+placed aws_db_instance.main[0] module.network.aws_subnet.private[1]
+
+# The bucket policy names the bucket's ARN, unknown until apply, so its content can't be judged
+# yet. Everything below is known at plan time.
+finding aws_security_group.bastion open-sensitive-port high
+finding aws_security_group.web open-port medium
+finding aws_security_group.debug open-all-ports high
+finding aws_iam_user_policy_attachment.ci_admin broad-managed-policy high
+finding aws_iam_role_policy_attachment.deploy_power broad-managed-policy high
+finding aws_dynamodb_table.items no-deletion-protection low
+finding aws_dynamodb_table.audit no-pitr medium
+
+# Creating something with a high finding is a risk to review.
+risk risky-access aws_security_group.bastion high
+risk risky-access aws_security_group.debug high
+risk risky-access aws_iam_user_policy_attachment.ci_admin high
+risk risky-access aws_iam_role_policy_attachment.deploy_power high

@@ -1,0 +1,30 @@
+# What Infraglass should find in plan_drift.json: RDP was opened on the bastion's security group
+# and a tag added to the VPC outside Terraform. (The items table and its stream mapping are
+# created again because the change apply failed part-way; see apply_change.txt.)
+# Written by hand from testdata/terraform/aws/main.tf and aws-drift/main.tf. Format: see state.txt.
+categories: action drift risk finding
+
+action aws_dynamodb_table.items create
+action aws_lambda_event_source_mapping.items_stream create
+action aws_iam_role_policy.api update
+action aws_iam_policy.worker update
+action aws_security_group.bastion update
+action module.network.aws_vpc.main update
+drift aws_security_group.bastion
+drift module.network.aws_vpc.main
+risk drift aws_security_group.bastion medium
+risk drift module.network.aws_vpc.main medium
+
+# Planned values: RDP is reverted, the jobs queue is gone, and the API's policy names the items
+# table's ARN, unknown until the table is created again, so it can't be judged yet. A refreshed
+# state also mirrors separate resources (a role's inline_policy and managed_policy_arns, a
+# bucket's or queue's policy, a security group's rules); each finding must appear once, on the
+# resource that declares it.
+finding aws_security_group.bastion open-sensitive-port high
+finding aws_security_group.web open-port medium
+finding aws_security_group.debug open-all-ports high
+finding aws_s3_bucket_policy.assets public-principal high
+finding aws_iam_user_policy_attachment.ci_admin broad-managed-policy high
+finding aws_iam_role_policy_attachment.deploy_power broad-managed-policy high
+finding aws_dynamodb_table.items no-deletion-protection low
+finding aws_dynamodb_table.audit no-pitr medium
