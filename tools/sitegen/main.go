@@ -286,7 +286,7 @@ func (s site) copyStatic() error {
 	return s.writeFile(".nojekyll", nil)
 }
 
-// buildDemo writes the viewer with the sample stack and a recorded apply it plays back.
+// buildDemo writes the viewer with the sample plan and a recorded apply it plays back.
 func (s site) buildDemo(dir, version string, now time.Time) error {
 	assets := web.Assets()
 	page, err := report.Hosted(assets, "data.json")

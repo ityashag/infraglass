@@ -33,8 +33,28 @@ Found by running Infraglass on the official terraform-aws-modules examples (docs
 - `infraglass demo` now plays exactly like the hosted demo: the page plays the recorded apply
   from the moment it loads, so a refresh watches it from the start, instead of joining a replay
   the server was already running.
+- Resources Terraform only refreshes during a run were shown as pending, so the run read "2/7
+  done" and the timeline listed resources it never changed. They're now marked unchanged.
+- A first visit with no state, plan or runs showed the empty message twice, zoom buttons with
+  nothing to zoom, a full progress bar and an empty Services heading. Each view now says once
+  what's missing and the command that fills it.
+- A link between two resources in the same column was drawn as a straight line through the
+  nodes between them, so it looked like a chain; it now bows out to the left.
+- Hovering a node turned its links purple but left their arrowheads grey and under other
+  lines; a steep link met its arrowhead at an angle; and a highlighted access link had a purple
+  arrowhead on an orange line.
+
+### Changed
+
+- The demo is now a plan: a pull request against the sample stack that replaces a DynamoDB
+  table, attaches AdministratorAccess to a role, resizes the database and undoes a console
+  change. It opens on what to review first, then replays the apply of those changes.
 
 ### Added
+
+- A Guide, offered on the first visit and from the toolbar: what Infraglass answers and how to
+  get each answer for your own project, explained with the findings, roles and resource
+  policies of what's loaded.
 
 - `scripts/realworld-smoke.sh`: plans the terraform-aws-modules examples on LocalStack and runs
   `infraglass check` on each.

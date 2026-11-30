@@ -46,8 +46,10 @@ go install github.com/ityashag/infraglass/cmd/infraglass@latest
 infraglass demo
 ```
 
-The demo opens a sample AWS stack (every ID in it is made up) and replays an apply, so you can
-see everything without Terraform or an account. Release binaries for macOS, Linux and Windows
+The demo opens a plan for a sample AWS stack (every ID in it is made up): a pull request that
+replaces a DynamoDB table, attaches AdministratorAccess to a role and undoes a console change.
+It shows what to review first, then replays the apply, all without Terraform or an account.
+Press **Guide** to see how to get each answer for your own project. Release binaries for macOS, Linux and Windows
 are on the [releases page](https://github.com/ityashag/infraglass/releases).
 
 Or with Docker:

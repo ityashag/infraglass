@@ -108,7 +108,7 @@ func TestDemoDataLoads(t *testing.T) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		t.Fatal(err)
 	}
-	if p.Info.Static != report.ModeDemo || len(p.Frames) < 10 || p.Snapshot == nil || len(p.Snapshot.Resources) != 44 {
+	if p.Info.Static != report.ModeDemo || len(p.Frames) < 10 || p.Snapshot == nil || len(p.Snapshot.Resources) != 45 || p.Snapshot.Source != "plan" {
 		t.Errorf("demo payload: static=%q frames=%d", p.Info.Static, len(p.Frames))
 	}
 	if strings.Contains(string(data), "123456789012") {

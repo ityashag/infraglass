@@ -1,6 +1,6 @@
-// Package demo holds a sample AWS stack and a simulated apply, so the viewer can be tried
-// without Terraform, a cloud account or any credentials. Every ID in it is made up;
-// 123456789012 is AWS's documented example account.
+// Package demo holds a sample AWS stack, a plan that changes it and a simulated apply of the
+// plan, so the viewer can be tried without Terraform, a cloud account or any credentials. Every
+// ID in it is made up; 123456789012 is AWS's documented example account.
 package demo
 
 import (
@@ -8,7 +8,9 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/ityashag/infraglass/internal/inventory"
@@ -21,19 +23,23 @@ var awsState []byte
 // StreamName is the pseudo file name the replay feeds into the watcher.
 const StreamName = "demo-apply.jsonl"
 
-// Source serves the embedded sample state.
+// Source serves the sample plan: a pull request against the embedded sample state.
 type Source struct{}
 
 // Label names the demo in the page header.
-func (Source) Label() string { return "demo · sample AWS stack" }
+func (Source) Label() string { return "demo · a change to a sample AWS stack" }
 
 // Reloadable is false: the sample never changes.
 func (Source) Reloadable() bool { return false }
 
-// Load parses the sample.
+// Load parses the sample plan.
 func (Source) Load(_ context.Context, opts inventory.Options) (*inventory.Snapshot, error) {
 	opts.Label = Source{}.Label()
-	return inventory.Load(awsState, opts)
+	data, err := buildPlan()
+	if err != nil {
+		return nil, err
+	}
+	return inventory.Load(data, opts)
 }
 
 // Event is one line of the simulated stream, At after the run starts.
@@ -63,14 +69,16 @@ func Frames(start time.Time, logLines int) ([]live.Frame, error) {
 	return frames, nil
 }
 
-// Script returns the simulated apply of the sample, with timestamps from start. It is
+// Script returns the simulated apply of the sample plan, with timestamps from start. It is
 // deterministic: the same start gives the same events.
 func Script(start time.Time) ([]Event, error) {
-	snap, err := Source{}.Load(context.Background(), inventory.Options{ShowAccountIDs: true})
-	if err != nil {
+	var st sampleState
+	if err := json.Unmarshal(awsState, &st); err != nil {
 		return nil, err
 	}
-	steps := plan(snap)
+	known := map[string]*stateResource{}
+	st.Values.RootModule.walk(func(r *stateResource) { known[r.Address] = r })
+
 	var events []Event
 	emit := func(at time.Duration, m map[string]any) {
 		m["@level"] = "info"
@@ -79,116 +87,136 @@ func Script(start time.Time) ([]Event, error) {
 		data, _ := json.Marshal(m)
 		events = append(events, Event{At: at, Line: data})
 	}
-	res := func(s step) map[string]any {
-		return map[string]any{"addr": s.addr, "module": s.module, "resource": s.addr, "resource_type": s.typ, "resource_name": s.name, "implied_provider": "aws"}
+	res := func(c change) map[string]any {
+		typ, name := c.typ, c.name
+		if r := known[c.addr]; r != nil {
+			typ, name = r.Type, r.Name
+		}
+		return map[string]any{"addr": c.addr, "module": "", "resource": c.addr, "resource_type": typ, "resource_name": name, "implied_provider": "aws"}
 	}
+	add, chg, del := planSummary()
 	emit(0, map[string]any{"type": "version", "terraform": "1.17.2", "ui": "1.3", "@message": "Terraform 1.17.2 (demo replay)"})
-	for _, s := range steps {
-		emit(0, map[string]any{"type": "planned_change", "@message": s.addr + ": Plan to create", "change": map[string]any{"resource": res(s), "action": "create"}})
+	for _, c := range changes {
+		action, verb := plannedAction(c.actions)
+		ch := map[string]any{"resource": res(c), "action": action}
+		if c.reason != "" {
+			ch["reason"] = "cannot_update"
+		}
+		emit(0, map[string]any{"type": "planned_change", "@message": c.addr + ": Plan to " + verb, "change": ch})
 	}
-	emit(0, map[string]any{"type": "change_summary", "@message": fmt.Sprintf("Plan: %d to add, 0 to change, 0 to destroy.", len(steps)), "changes": map[string]any{"add": len(steps), "change": 0, "import": 0, "remove": 0, "operation": "plan"}})
+	emit(0, map[string]any{"type": "change_summary", "@message": fmt.Sprintf("Plan: %d to add, %d to change, %d to destroy.", add, chg, del), "changes": map[string]any{"add": add, "change": chg, "import": 0, "remove": del, "operation": "plan"}})
 
-	at := 500 * time.Millisecond
-	for i := 0; i < len(steps); {
-		j := i
-		for j < len(steps) && steps[j].layer == steps[i].layer {
-			j++
+	for _, o := range schedule() {
+		c := o.change
+		id := ""
+		if r := known[c.addr]; r != nil {
+			id = fmt.Sprint(r.Values["id"])
 		}
-		longest := time.Duration(0)
-		for _, s := range steps[i:j] {
-			emit(at, map[string]any{"type": "apply_start", "@message": s.addr + ": Creating...", "hook": map[string]any{"resource": res(s), "action": "create"}})
-			longest = max(longest, s.duration)
+		if o.action != "delete" && c.newID != "" {
+			id = c.newID
 		}
-		for _, s := range steps[i:j] {
-			for p := 2 * time.Second; p < s.duration; p += 2 * time.Second {
-				secs := int(p.Seconds())
-				emit(at+p, map[string]any{
-					"type":     "apply_progress",
-					"@message": fmt.Sprintf("%s: Still creating... [%ds elapsed]", s.addr, secs),
-					"hook":     map[string]any{"resource": res(s), "action": "create", "elapsed_seconds": secs},
-				})
-			}
-			secs := int(s.duration.Round(time.Second).Seconds())
-			emit(at+s.duration, map[string]any{
-				"type":     "apply_complete",
-				"@message": fmt.Sprintf("%s: Creation complete after %ds [%s=%s]", s.addr, secs, s.idKey, s.idValue),
-				"hook":     map[string]any{"resource": res(s), "action": "create", "id_key": s.idKey, "id_value": s.idValue, "elapsed_seconds": secs},
-			})
+		key := "id"
+		verbs := map[string][3]string{"delete": {"Destroying...", "Still destroying...", "Destruction complete after %ds"}, "create": {"Creating...", "Still creating...", "Creation complete after %ds"}, "update": {"Modifying...", "Still modifying...", "Modifications complete after %ds"}}[o.action]
+		startMsg := c.addr + ": " + verbs[0]
+		if o.action != "create" {
+			startMsg += fmt.Sprintf(" [%s=%s]", key, id)
 		}
-		at += longest + 300*time.Millisecond
-		i = j
+		emit(o.start, map[string]any{"type": "apply_start", "@message": startMsg, "hook": map[string]any{"resource": res(c), "action": o.action, "id_key": key, "id_value": id}})
+		for p := 2 * time.Second; p < o.duration; p += 2 * time.Second {
+			secs := int(p.Seconds())
+			emit(o.start+p, map[string]any{"type": "apply_progress", "@message": fmt.Sprintf("%s: %s [%s=%s, %ds elapsed]", c.addr, verbs[1], key, id, secs), "hook": map[string]any{"resource": res(c), "action": o.action, "elapsed_seconds": secs}})
+		}
+		secs := int(o.duration.Round(time.Second).Seconds())
+		hook := map[string]any{"resource": res(c), "action": o.action, "elapsed_seconds": secs}
+		msg := c.addr + ": " + fmt.Sprintf(verbs[2], secs)
+		if o.action != "delete" {
+			hook["id_key"], hook["id_value"] = key, id
+			msg += fmt.Sprintf(" [%s=%s]", key, id)
+		}
+		emit(o.start+o.duration, map[string]any{"type": "apply_complete", "@message": msg, "hook": hook})
 	}
-	emit(at, map[string]any{"type": "change_summary", "@message": fmt.Sprintf("Apply complete! Resources: %d added, 0 changed, 0 destroyed.", len(steps)), "changes": map[string]any{"add": len(steps), "change": 0, "import": 0, "remove": 0, "operation": "apply"}})
+	end := time.Duration(0)
+	for _, e := range events {
+		end = max(end, e.At)
+	}
+	emit(end+300*time.Millisecond, map[string]any{"type": "change_summary", "@message": fmt.Sprintf("Apply complete! Resources: %d added, %d changed, %d destroyed.", add, chg, del), "changes": map[string]any{"add": add, "change": chg, "import": 0, "remove": del, "operation": "apply"}})
 	sort.SliceStable(events, func(a, b int) bool { return events[a].At < events[b].At })
 	return events, nil
 }
 
-type step struct {
-	addr, typ, name, module string
-	layer                   int
-	duration                time.Duration
-	idKey, idValue          string
+func plannedAction(actions []string) (action, verb string) {
+	switch strings.Join(actions, ",") {
+	case "create":
+		return "create", "create"
+	case "update":
+		return "update", "update"
+	case "delete":
+		return "delete", "delete"
+	default:
+		return "replace", "replace"
+	}
 }
 
-// plan orders the managed resources by dependency depth.
-func plan(snap *inventory.Snapshot) []step {
-	deps := map[string][]string{}
-	for _, e := range snap.Edges {
-		for _, k := range e.Kinds {
-			if k != inventory.EdgeGrants {
-				deps[e.From] = append(deps[e.From], e.To)
-				break
+// op is one step of the simulated apply: a create, update or delete of one change.
+type op struct {
+	change   change
+	action   string
+	start    time.Duration
+	duration time.Duration
+}
+
+// schedule orders the apply the way Terraform does: a replaced resource's dependents are
+// destroyed before it, it's created again before them, and independent changes run at once.
+func schedule() []op {
+	const first, gap = 500 * time.Millisecond, 300 * time.Millisecond
+	byAddr := map[string]change{}
+	for _, c := range changes {
+		byAddr[c.addr] = c
+	}
+	replaced := func(c change) bool { return len(c.actions) == 2 }
+	dur := func(c change) time.Duration { return time.Duration(c.seconds * float64(time.Second)) }
+	deleteEnd, doneEnd := map[string]time.Duration{}, map[string]time.Duration{}
+	var ops []op
+	var deleteOf, applyOf func(c change) time.Duration
+	deleteOf = func(c change) time.Duration {
+		if t, ok := deleteEnd[c.addr]; ok {
+			return t
+		}
+		start := first
+		for _, d := range changes { // dependents go first
+			if replaced(d) && slices.Contains(d.after, c.addr) {
+				start = max(start, deleteOf(d)+gap)
 			}
 		}
+		d := max(time.Second, dur(c)/2).Round(100 * time.Millisecond)
+		ops = append(ops, op{change: c, action: "delete", start: start, duration: d})
+		deleteEnd[c.addr] = start + d
+		return start + d
 	}
-	layer := map[string]int{}
-	var depth func(addr string, seen map[string]bool) int
-	depth = func(addr string, seen map[string]bool) int {
-		if l, ok := layer[addr]; ok {
-			return l
+	applyOf = func(c change) time.Duration {
+		if t, ok := doneEnd[c.addr]; ok {
+			return t
 		}
-		if seen[addr] {
-			return 0
+		start := first
+		if replaced(c) {
+			start = max(start, deleteOf(c)+gap)
 		}
-		seen[addr] = true
-		l := 0
-		for _, d := range deps[addr] {
-			l = max(l, depth(d, seen)+1)
+		for _, a := range c.after {
+			if dep, ok := byAddr[a]; ok {
+				start = max(start, applyOf(dep)+gap)
+			}
 		}
-		layer[addr] = l
-		return l
+		action := "update"
+		if len(c.actions) == 1 && c.actions[0] == "create" || replaced(c) {
+			action = "create"
+		}
+		ops = append(ops, op{change: c, action: action, start: start, duration: dur(c)})
+		doneEnd[c.addr] = start + dur(c)
+		return start + dur(c)
 	}
-	var steps []step
-	for _, r := range snap.Resources {
-		if r.Mode != "managed" {
-			continue
-		}
-		vals, _ := r.Values.(map[string]any)
-		key, id := "id", fmt.Sprint(vals["id"])
-		if arn, ok := vals["arn"].(string); ok {
-			key, id = "arn", arn
-		}
-		steps = append(steps, step{
-			addr: r.Address, typ: r.Type, name: r.Name, module: r.Module,
-			layer: depth(r.Address, map[string]bool{}), duration: durationOf(r.Type),
-			idKey: key, idValue: id,
-		})
+	for _, c := range changes {
+		applyOf(c)
 	}
-	sort.SliceStable(steps, func(i, j int) bool { return steps[i].layer < steps[j].layer })
-	return steps
-}
-
-func durationOf(typ string) time.Duration {
-	switch typ {
-	case "aws_dynamodb_table":
-		return 7 * time.Second
-	case "aws_lambda_function":
-		return 6 * time.Second
-	case "aws_kms_key", "aws_vpc":
-		return 3 * time.Second
-	case "aws_iam_role", "aws_security_group":
-		return 2 * time.Second
-	default:
-		return 1200 * time.Millisecond
-	}
+	sort.SliceStable(ops, func(i, j int) bool { return ops[i].start < ops[j].start })
+	return ops
 }

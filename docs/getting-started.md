@@ -28,7 +28,8 @@ Or download a binary for macOS, Linux or Windows from the
 infraglass demo
 ```
 
-A browser opens on a sample AWS stack and replays an apply. Every ID in it is made up. Or open the
+A browser opens on a plan for a sample AWS stack, a pull request with changes worth catching, and
+then replays its apply. Every ID in it is made up. Press **Guide** for a one-minute walk-through. Or open the
 [live demo](../demo/index.html), which runs entirely in your browser.
 
 ## Look at your own project
