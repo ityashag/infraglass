@@ -1,0 +1,13 @@
+# What Infraglass should report for apply_change.jsonl against plan_change.json. LocalStack was
+# still deleting the old items table when the provider created the new one, so the replace failed
+# after the destroy: on AWS the provider waits. The stream is still a real failed replace.
+# Written by hand from the plan's dependency order. Format: see state.txt.
+categories: outcome
+
+outcome aws_dynamodb_table.items failed
+outcome aws_lambda_event_source_mapping.items_stream incomplete
+outcome aws_instance.bastion applied
+outcome aws_iam_role_policy.api not-attempted
+outcome aws_iam_policy.worker not-attempted
+outcome aws_sqs_queue.jobs[0] applied
+outcome aws_sqs_queue_policy.jobs[0] applied

@@ -59,7 +59,10 @@ them and dims everything else, so you can see what a replacement could disturb.
 
 ## Drift and checks
 
-When the plan refreshed state, Terraform records what changed outside it. Those resources carry a
+When the plan refreshed state, Terraform records what changed outside it. Infraglass counts an
+attribute as drift only when a value Terraform had recorded changed or disappeared. A refresh also
+fills in what was empty (tags going from null to `{}`, a role's attached policy list, a security
+group's rules from separate rule resources), and that isn't shown. Drifted resources carry a
 **drifted** mark, and their Overview shows **Changed outside Terraform** with the attributes that
 moved. Check results (preconditions, postconditions, `check` blocks and variable validations)
 appear as **Conditions** on the resource they belong to, with the error message Terraform gave.

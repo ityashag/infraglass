@@ -193,3 +193,27 @@ func TestParseListsWhatIsNotEvaluated(t *testing.T) {
 		t.Errorf("a plain statement was listed: %s", got)
 	}
 }
+
+func TestOwnAccountDelegationIsNotFlaggedButAnotherAccountIs(t *testing.T) {
+	doc := Document{Kind: "resource", Statements: []Statement{{
+		Effect: "Allow", Actions: []string{"kms:*"}, Resources: []string{"*"},
+		Principals: map[string][]string{"AWS": {"arn:aws:iam::111122223333:root"}},
+	}}}
+	if got := AnalyzeOwned(doc, "111122223333"); len(got) != 0 {
+		t.Errorf("the default key policy was flagged: %+v", got)
+	}
+	if got := AnalyzeOwned(doc, "444455556666"); len(got) == 0 {
+		t.Errorf("kms:* for another account wasn't flagged")
+	}
+	if got := Analyze(doc); len(got) == 0 {
+		t.Errorf("without a known account, kms:* to a root wasn't flagged")
+	}
+	mixed := doc
+	mixed.Statements = []Statement{{
+		Effect: "Allow", Actions: []string{"kms:*"}, Resources: []string{"*"},
+		Principals: map[string][]string{"AWS": {"arn:aws:iam::111122223333:root", "arn:aws:iam::444455556666:root"}},
+	}}
+	if got := AnalyzeOwned(mixed, "111122223333"); len(got) == 0 {
+		t.Errorf("a statement that also names another account wasn't flagged")
+	}
+}

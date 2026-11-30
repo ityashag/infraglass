@@ -221,10 +221,12 @@ flowchart LR
 - **Access is observed, not effective.** It's read from the policy text in your state. Conditions,
   Deny statements, permission boundaries, SCPs, session policies and AWS-managed policies attached
   by ARN aren't evaluated. Use it to decide what to look into, not as a verdict on who can do what.
-- **The AWS explorers and findings haven't been checked against real AWS provider output yet.**
-  Their tests run on a sample stack generated to match the provider's documented attributes. Tests
-  against recorded real plans and states, and a published accuracy report, come next. Please
-  [open an issue](https://github.com/ityashag/infraglass/issues) for anything wrong or missed.
+- **The AWS analysis is checked on one real stack, not every configuration.** The
+  [accuracy tests](https://ityashag.github.io/infraglass/docs/accuracy.html) compare what Infraglass
+  reports with facts written by hand, on states, plans, drift and a failed apply recorded from the
+  real AWS provider (applied to LocalStack, an AWS emulator). Please
+  [report anything wrong or missed](https://github.com/ityashag/infraglass/issues/new?template=wrong_result.yml):
+  each report becomes a new case.
 - **Provider support.** The graph, plans, risks, runs and CI work with any provider. Access, the
   explorers and console links are AWS-only.
 
@@ -233,10 +235,10 @@ the architecture and a comparison with other tools.
 
 ## Roadmap
 
-Now: checking accuracy (tests against real AWS provider output, an accuracy report, OpenTofu in
-CI) and trying it on real pull requests. Bigger ideas (cost estimates, several environments,
-effective permissions, a visual editor, a team mode) wait until people using it ask for them.
-[Issues](https://github.com/ityashag/infraglass/issues) are the place to ask.
+Now: trying it on real pull requests ([how to help](https://ityashag.github.io/infraglass/docs/pilot.html)),
+more accuracy cases from what people report, and OpenTofu in CI. Bigger ideas (cost estimates,
+several environments, effective permissions, a visual editor, a team mode) wait until people
+using it ask for them. [Issues](https://github.com/ityashag/infraglass/issues) are the place to ask.
 
 ## Contributing
 

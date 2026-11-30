@@ -1,0 +1,23 @@
+# What Infraglass should find in plan_change.json: the items table's hash key changes, the
+# bastion is resized, the jobs queue is deleted and the API's table actions widen to dynamodb:*.
+# Written by hand from testdata/terraform/aws/main.tf. Format: see state.txt.
+categories: action replaced-because risk drift
+
+action aws_dynamodb_table.items replace
+action aws_lambda_event_source_mapping.items_stream replace
+action aws_instance.bastion update
+action aws_iam_role_policy.api update
+action aws_iam_policy.worker update
+action aws_sqs_queue.jobs[0] delete
+action aws_sqs_queue_policy.jobs[0] delete
+replaced-because aws_dynamodb_table.items
+replaced-because aws_lambda_event_source_mapping.items_stream
+
+# Replacing the table destroys its data, and the function, stream mapping and policies use it.
+# Deleting the queue destroys its messages; its policy goes with it, so nothing is left using it.
+risk stateful-replace aws_dynamodb_table.items high
+risk dependents-affected aws_dynamodb_table.items medium
+risk stateful-delete aws_sqs_queue.jobs[0] high
+
+# Terraform refreshed the state, but nothing changed outside it: tags going from null to {} and
+# attributes filled in from other resources are not drift.

@@ -1,0 +1,52 @@
+name: Pilot feedback
+description: You tried Infraglass on a real pull request. Tell us whether it helped, either way.
+labels: [pilot]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying it. One report per pull request is most useful. "It didn't help" is as
+        valuable as "it did". Please don't paste state, plans or anything private: describe what
+        you saw instead.
+  - type: dropdown
+    id: changed
+    attributes:
+      label: Did it change the review?
+      options:
+        - "Yes: we caught something we would have missed"
+        - "Yes: it saved time, but we'd have found the same things"
+        - "No: it showed what we already knew"
+        - "No: it got in the way"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What did it flag that mattered, if anything?
+      description: For example "a DynamoDB table being replaced", "the blast radius of a security group change".
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What was wrong or missing?
+      description: False alarms, missed changes, anything misread. Name the resource type and what Infraglass said.
+  - type: dropdown
+    id: keep
+    attributes:
+      label: Will you keep it in your workflow?
+      options:
+        - "Yes, it's in our CI"
+        - "Yes, locally"
+        - "Maybe, if something changes (say what above)"
+        - "No"
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: Roughly how big was the change?
+      description: For example "12 resources, 2 replaced", and which providers.
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Output of `infraglass version` and `terraform version`

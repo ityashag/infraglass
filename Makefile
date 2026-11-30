@@ -5,7 +5,7 @@ VERSION  ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev
 COMMIT   ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 LDFLAGS  := -s -w -X main.version=$(VERSION) -X main.commit=$(COMMIT)
 
-.PHONY: build test race lint fmt vuln sec fuzz fixtures demo site docker check release-snapshot clean
+.PHONY: build test race lint fmt vuln sec fuzz fixtures aws-fixtures demo site docker check release-snapshot clean
 
 build: ## Build the binary into bin/
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) ./cmd/infraglass
@@ -35,6 +35,9 @@ fuzz: ## Fuzz the parsers for 30 seconds each
 
 fixtures: ## Regenerate testdata/fixtures with the installed Terraform (offline)
 	./scripts/gen-fixtures.sh
+
+aws-fixtures: ## Regenerate testdata/fixtures/aws with the real AWS provider on LocalStack (Docker)
+	./scripts/gen-aws-fixtures.sh
 
 demo: build ## Open the viewer on the built-in sample
 	$(BIN) demo

@@ -219,6 +219,9 @@ func writeOutcome(b *strings.Builder, o *Outcome) {
 	if o.Failed > 0 {
 		fmt.Fprintf(b, ", %d failed", o.Failed)
 	}
+	if o.Incomplete > 0 {
+		fmt.Fprintf(b, ", %d started but not finished", o.Incomplete)
+	}
 	if o.NotAttempted > 0 {
 		fmt.Fprintf(b, ", %d not attempted", o.NotAttempted)
 	}

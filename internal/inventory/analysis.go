@@ -2,6 +2,7 @@ package inventory
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -159,15 +160,16 @@ func (b *builder) analyse(mask func(string) string) {
 					Message: fmt.Sprintf("%s %s destroys the data it holds", verb, r.Type),
 				})
 			}
-			if r.Dependents > 0 {
+			// Dependents deleted along with it are no longer affected.
+			if all, direct := b.survivingDependents(r.Address); all > 0 {
 				s.Risks = append(s.Risks, Risk{
 					Severity: policy.SeverityMedium, Kind: RiskDependents, Address: r.Address,
-					Message: fmt.Sprintf("%s it affects %d resource%s that depend on it (%d directly)", verb, r.Dependents, plural(r.Dependents), r.DirectDependents),
+					Message: fmt.Sprintf("%s it affects %d resource%s that depend on it (%d directly)", verb, all, plural(all), direct),
 				})
 			}
 		case ActionCreate, ActionUpdate:
 			for _, f := range r.Findings {
-				if f.Severity == policy.SeverityHigh {
+				if f.Severity == policy.SeverityHigh && !b.priorHigh[r.Address+" "+f.Rule] {
 					s.Risks = append(s.Risks, Risk{
 						Severity: policy.SeverityHigh, Kind: RiskNewAccess, Address: r.Address,
 						Message: fmt.Sprintf("This %s brings in a risky policy: %s", r.Action, f.Message),
@@ -180,6 +182,22 @@ func (b *builder) analyse(mask func(string) string) {
 		s.Risks[i].Message = mask(s.Risks[i].Message)
 	}
 	sortRisks(s.Risks)
+}
+
+// survivingDependents counts the resources that depend on addr, all and direct, leaving out
+// those the plan deletes.
+func (b *builder) survivingDependents(addr string) (all, direct int) {
+	d, a := b.snap.Dependents(addr)
+	count := func(list []string) int {
+		n := 0
+		for _, x := range list {
+			if r := b.byAddr[x]; r == nil || r.Action != ActionDelete {
+				n++
+			}
+		}
+		return n
+	}
+	return count(a), count(d)
 }
 
 func sortRisks(rs []Risk) {
@@ -233,14 +251,62 @@ func driftFrom(changes []*tfjson.ResourceChange) []Drift {
 		if d.Action == ActionNoOp {
 			continue
 		}
-		before := normalise(rc.Change.Before)
-		after := normalise(rc.Change.After)
+		before, after := meaningfulDrift(normalise(rc.Change.Before), normalise(rc.Change.After))
+		if before == nil {
+			continue
+		}
 		shownBefore := hideSecrets(applySensitive(before, normalise(rc.Change.BeforeSensitive)), 0)
 		shownAfter := hideSecrets(applySensitive(after, normalise(rc.Change.AfterSensitive)), 0)
 		d.Changes, _ = diffValues(before, after, shownBefore, shownAfter, nil)
 		out = append(out, d)
 	}
 	return out
+}
+
+// meaningfulDrift keeps only the top-level attributes that changed from a value Terraform had
+// recorded. A refresh also fills in what was empty (tags going from null to {}, computed lists
+// such as a role's managed_policy_arns, a security group's rules from separate rule resources),
+// which isn't a change made outside Terraform. It returns nils when nothing meaningful changed.
+func meaningfulDrift(before, after any) (map[string]any, map[string]any) {
+	b, _ := before.(map[string]any)
+	a, _ := after.(map[string]any)
+	if b == nil {
+		return nil, nil
+	}
+	keptB, keptA := map[string]any{}, map[string]any{}
+	for k, bv := range b {
+		av := a[k]
+		if isEmptyValue(bv) || reflect.DeepEqual(bv, av) {
+			continue
+		}
+		keptB[k], keptA[k] = bv, av
+	}
+	if len(keptB) == 0 {
+		return nil, nil
+	}
+	return keptB, keptA
+}
+
+// isEmptyValue reports a value Terraform records before anything is known: null, "", 0,
+// false, or an empty list or map.
+func isEmptyValue(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case string:
+		return x == ""
+	case bool:
+		return !x
+	case float64:
+		return x == 0
+	case int64:
+		return x == 0
+	case []any:
+		return len(x) == 0
+	case map[string]any:
+		return len(x) == 0
+	}
+	return false
 }
 
 // checksFrom reads a plan's or state's checks. Problem messages come from the configuration's

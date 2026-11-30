@@ -1,0 +1,97 @@
+# What Infraglass should find in state.json, the stack right after it was created.
+# Written by hand from testdata/terraform/aws/main.tf, before running Infraglass on it.
+#
+# One fact per line. Every fact Infraglass reports in a listed category must be here, and every
+# fact here must be reported. "?" marks a fact a correct tool may or may not report. "!" marks
+# a known miss and "~" a known false alarm, each with its reason after " -- ".
+categories: subnet placed route gateway sg-ingress sg-used-by finding trust role-policy runs-as can-access resource-policy table index table-setting stream-consumer table-reader table-writer table-ref
+
+# Network: public subnets route to the internet gateway, private ones to the NAT gateway.
+subnet module.network.aws_subnet.public[0] public
+subnet module.network.aws_subnet.public[1] public
+subnet module.network.aws_subnet.private[0] private
+subnet module.network.aws_subnet.private[1] private
+placed aws_instance.bastion module.network.aws_subnet.public[0]
+placed aws_lambda_function.api module.network.aws_subnet.private[0]
+placed aws_lambda_function.api module.network.aws_subnet.private[1]
+placed module.network.aws_nat_gateway.main module.network.aws_subnet.public[0]
+route module.network.aws_route_table.public 0.0.0.0/0 internet
+route module.network.aws_route_table.private 0.0.0.0/0 nat
+?route module.network.aws_route_table.private * endpoint
+gateway module.network.aws_internet_gateway.main internet
+gateway module.network.aws_nat_gateway.main nat
+gateway module.network.aws_vpc_endpoint.dynamodb endpoint
+
+# Security groups, from inline rules and from separate rule resources.
+sg-ingress aws_security_group.alb tcp 443 0.0.0.0/0
+sg-ingress aws_security_group.alb tcp 80 0.0.0.0/0
+sg-ingress aws_security_group.bastion tcp 22 0.0.0.0/0
+sg-ingress aws_security_group.web tcp 443 0.0.0.0/0
+sg-ingress aws_security_group.web tcp 443 ::/0
+sg-ingress aws_security_group.web tcp 8080 0.0.0.0/0
+sg-ingress aws_security_group.db tcp 5432 module.network.aws_security_group.lambda
+sg-ingress aws_security_group.db tcp 5432 10.40.0.0/16
+sg-ingress aws_security_group.debug all all 0.0.0.0/0
+sg-used-by aws_security_group.bastion aws_instance.bastion
+sg-used-by module.network.aws_security_group.lambda aws_lambda_function.api
+
+# Findings. Not expected: the KMS key's default policy (the account root with kms:* on "*",
+# which in a key policy means this key), the policy hidden inside a secret, HTTPS from anywhere.
+finding aws_security_group.bastion open-sensitive-port high
+finding aws_security_group.web open-port medium
+finding aws_security_group.debug open-all-ports high
+finding aws_s3_bucket_policy.assets public-principal high
+finding aws_iam_user_policy_attachment.ci_admin broad-managed-policy high
+finding aws_iam_role_policy_attachment.deploy_power broad-managed-policy high
+finding aws_dynamodb_table.items no-deletion-protection low
+finding aws_dynamodb_table.audit no-pitr medium
+
+# Identity and access.
+trust aws_iam_role.api Service lambda.amazonaws.com
+trust aws_iam_role.worker Service lambda.amazonaws.com
+trust aws_iam_role.bastion Service ec2.amazonaws.com
+trust aws_iam_role.deploy Federated aws_iam_openid_connect_provider.github
+role-policy aws_iam_role.api inline aws_iam_role_policy.api evaluated
+role-policy aws_iam_role.api attached AWSLambdaBasicExecutionRole not-evaluated
+role-policy aws_iam_role.worker attached shop-worker evaluated
+role-policy aws_iam_role.bastion attached AmazonSSMManagedInstanceCore not-evaluated
+role-policy aws_iam_role.deploy attached PowerUserAccess not-evaluated
+runs-as aws_iam_role.api aws_lambda_function.api
+runs-as aws_iam_role.worker aws_lambda_function.worker
+runs-as aws_iam_role.bastion aws_instance.bastion
+?runs-as aws_iam_role.bastion aws_iam_instance_profile.bastion
+can-access aws_iam_role.api aws_dynamodb_table.items
+can-access aws_iam_role.api aws_s3_bucket.assets
+can-access aws_iam_role.api aws_kms_key.data
+can-access aws_iam_role.worker aws_dynamodb_table.items
+can-access aws_iam_role.worker aws_dynamodb_table.audit
+?can-access aws_iam_role.api aws_sqs_queue.jobs[0]
+resource-policy aws_s3_bucket_policy.assets public
+resource-policy aws_kms_key.data private
+resource-policy aws_sqs_queue_policy.jobs[0] private
+
+# DynamoDB.
+table aws_dynamodb_table.items hash=pk:S range=sk:S
+table aws_dynamodb_table.audit hash=id:S
+index aws_dynamodb_table.items gsi by_status hash=status range=created_at projection=ALL
+index aws_dynamodb_table.items lsi by_created hash=pk range=created_at projection=KEYS_ONLY
+table-setting aws_dynamodb_table.items billing=PAY_PER_REQUEST
+table-setting aws_dynamodb_table.items stream=NEW_AND_OLD_IMAGES
+table-setting aws_dynamodb_table.items ttl=expires_at
+table-setting aws_dynamodb_table.items pitr=on
+table-setting aws_dynamodb_table.items encryption=customer-kms
+table-setting aws_dynamodb_table.items deletion-protection=off
+table-setting aws_dynamodb_table.audit billing=PROVISIONED
+table-setting aws_dynamodb_table.audit pitr=off
+table-setting aws_dynamodb_table.audit encryption=aws-owned
+table-setting aws_dynamodb_table.audit deletion-protection=on
+stream-consumer aws_dynamodb_table.items aws_lambda_event_source_mapping.items_stream
+table-reader aws_dynamodb_table.items aws_iam_role.api
+table-writer aws_dynamodb_table.items aws_iam_role.api
+table-reader aws_dynamodb_table.items aws_iam_role.worker
+table-writer aws_dynamodb_table.audit aws_iam_role.worker
+table-ref aws_dynamodb_table.items aws_lambda_function.api
+table-ref aws_dynamodb_table.items aws_lambda_event_source_mapping.items_stream
+?table-ref aws_dynamodb_table.items aws_iam_role_policy.api
+?table-ref aws_dynamodb_table.items aws_iam_policy.worker
+?table-ref aws_dynamodb_table.audit aws_iam_policy.worker

@@ -63,6 +63,8 @@ var pages = []Page{
 	{Slug: "docker", Nav: "Docker"},
 	{Slug: "security", Nav: "Security"},
 	{Slug: "cli", Nav: "Command reference"},
+	{Slug: "accuracy", Nav: "Accuracy"},
+	{Slug: "pilot", Nav: "Trying it on real PRs"},
 	{Slug: "roadmap", Nav: "Roadmap"},
 	{Slug: "faq", Nav: "FAQ"},
 }
