@@ -47,7 +47,7 @@ make fixtures
 
 ## Pull requests
 
-- Keep each pull request to one change, with tests for new behaviour.
+- Keep each pull request to one change, with tests for new behavior.
 - `make check` must pass.
 - Use a short imperative title, such as `Show drift in the timeline`.
 - By contributing you agree that your contribution is licensed under the Apache License 2.0.

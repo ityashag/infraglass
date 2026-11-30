@@ -4,7 +4,7 @@
 
 <h1 align="center">Infraglass</h1>
 
-<p align="center"><strong>Review Terraform changes and understand your infrastructure, locally.</strong></p>
+<p align="center"><strong>See which Terraform changes deserve a closer look, and why. Locally.</strong></p>
 
 <p align="center">
   <a href="https://github.com/ityashag/infraglass/actions/workflows/ci.yml"><img src="https://github.com/ityashag/infraglass/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
@@ -20,22 +20,23 @@
   <a href="https://github.com/ityashag/infraglass/releases"><strong>Download</strong></a>
 </p>
 
-Infraglass turns a Terraform state or plan into a map of your infrastructure. It shows every
-resource, how they depend on each other, and **who can access what**, worked out from the IAM and
-resource policies in your state. For a plan, it shows what to review first: data stores being
-replaced, failed checks, drift, and the **blast radius** of each change. Pipe an apply into it and
-you watch the change happen, resource by resource, with searchable logs and a plan-vs-apply
-comparison. In CI, the same review becomes JSON, a pull-request comment and gates that fail the
-build.
+Infraglass reads a Terraform plan and shows which changes deserve a closer review, and why:
+resources that hold data being replaced or deleted, failed checks, drift, and the **blast radius**
+of each change (what depends on it). In CI, the same review becomes a pull-request comment, JSON,
+and gates that fail the build on what you choose.
 
-It is a single binary. It's read-only, runs on your machine, makes no cloud API calls of its own
+Around that, it draws your state as a graph, records applies as they happen with searchable logs,
+and shows the access, network and DynamoDB settings it can read from your state. Those are aids to
+investigation; see [Limits](#limits).
+
+It's a single binary. It's read-only, runs on your machine, makes no cloud API calls of its own
 and needs no account. Because it only reads Terraform's documented JSON output, it works with any
 Terraform 1.x project and any provider. (With a remote state backend, `terraform show` needs
 that backend's usual credentials; saved JSON needs none.)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img alt="Infraglass showing a serverless AWS stack: a sidebar with resource counts, access findings and services, and a graph of the resources with their dependencies and live apply status" src="docs/screenshot-light.png">
+  <img alt="Infraglass showing a sample AWS stack: a sidebar with resource counts, access findings and services, and a graph of the resources with their dependencies and live apply status" src="docs/screenshot-light.png">
 </picture>
 
 ## Try it in ten seconds
@@ -57,7 +58,7 @@ docker run --rm -p 127.0.0.1:7788:7788 ghcr.io/ityashag/infraglass
 
 ## Use it on your project
 
-In any initialised Terraform directory:
+In any initialized Terraform directory:
 
 ```bash
 infraglass serve                      # the current state
@@ -67,7 +68,7 @@ Before you apply, see what a plan will do:
 
 ```bash
 terraform plan -out=tfplan
-infraglass serve --plan-file tfplan   # creates, updates, replaces and deletes, colour-coded
+infraglass serve --plan-file tfplan   # creates, updates, replaces and deletes, color-coded
 ```
 
 Watch an apply live. Leave the viewer open, and in another terminal:
@@ -103,7 +104,7 @@ Or use the GitHub Action, which also comments on the pull request and uploads th
     fail-on: stateful-change,failed-check
 ```
 
-You can also point it at saved JSON, which suits CI artefacts:
+You can also point it at saved JSON, which suits CI artifacts:
 
 ```bash
 terraform show -json > state.json && infraglass serve --state state.json
@@ -114,14 +115,13 @@ terraform show -json tfplan > plan.json && infraglass serve --plan plan.json
 
 | | |
 |---|---|
-| **One picture** | Resources laid out from foundations (left) to the things that use them (right), with service icons, modules and data sources. Links come from three places: references in your configuration, dependencies Terraform recorded, and attribute values that point at another resource's ARN or ID. |
-| **Who can access what** | Policy documents are found in any attribute (role trust policies, inline policies, bucket and key policies, log resource policies, `aws_iam_policy_document` output) and drawn as access links: *this role can `dynamodb:PutItem` on that table*. |
-| **Access findings** | Risky statements flagged with a severity: every action (`*`), every resource, public principals with no condition, `iam:PassRole` on `*`, `NotAction`, and whole-service wildcards. |
-| **Plans** | Every create, update, replace and delete is colour-coded, with a before-and-after view of each changed attribute and the attribute that forces each replacement. |
-| **Review first** | Risks ranked by severity: stateful resources replaced or deleted, failed preconditions, postconditions and check blocks, drift, and changes to resources others depend on. Each resource shows its blast radius, and can highlight it on the graph. |
-| **Explorers** | **Network:** VPCs, subnets marked public or private with the reason, route tables, gateways, what runs where, and security groups open to the internet. **Identity:** each role's trust, attachments (and which weren't evaluated), what runs as it and what it can reach. **DynamoDB:** keys, indexes, streams and consumers, TTL, encryption, backups, and who reads and writes. |
+| **Review first** | Risks ranked by severity: resources that hold data replaced or deleted, failed preconditions, postconditions and check blocks, drift, and changes to resources others depend on. Each resource shows its blast radius, and can highlight it on the graph. |
+| **Plans** | Every create, update, replace and delete is color-coded, with a before-and-after view of each changed attribute and the attribute that forces each replacement. |
+| **Reports and CI** | One self-contained HTML file, a Markdown summary, or the `infraglass.report/v1` JSON. `infraglass check` gates on risks, findings, drift and checks; `infraglass compare` diffs two snapshots. A GitHub Action posts the summary on the pull request. |
 | **Live applies** | Each resource goes pending → applying → done or failed. The Runs view has a history, a Jenkins-style timeline, a log viewer with search and filters, and a plan-vs-apply table. |
-| **Reports and CI** | One self-contained HTML file, a Markdown summary, or the `infraglass.report/v1` JSON. `infraglass check` gates on risks, findings, drift and checks; `infraglass compare` diffs two snapshots. |
+| **Graph** | Resources laid out from foundations (left) to the things that use them (right), with service icons, modules and data sources. Links come from references in your configuration, dependencies Terraform recorded, and attribute values that point at another resource's ARN or ID. |
+| **Observed access** (AWS) | Policy documents found in any attribute (role trust and inline policies, bucket and key policies, log resource policies, `aws_iam_policy_document` output) are drawn as links: *this role's policy allows `dynamodb:PutItem` on that table*. Risky statements are flagged: every action or resource, public principals with no condition, `iam:PassRole` on `*`, `NotAction`, whole-service wildcards. Read from policy text only. |
+| **Explorers** (AWS) | **Network:** subnets marked public or private with the reason, route tables, gateways, what runs where, and security groups open to the internet. **Identity:** each role's trust, its attachments (marked when not evaluated), what runs as it. **DynamoDB:** keys, indexes, streams and consumers, TTL, encryption, backups, and whose policies allow reads and writes. |
 | **Details** | Each resource's attributes (searchable, sensitive values hidden), its policies, its links, its run activity, and a link to it in the AWS console. |
 | **Views** | Graph, table, explore and runs. Filter by service, module or plan action, search, use the minimap, export an SVG, switch between light and dark themes. |
 
@@ -216,18 +216,27 @@ flowchart LR
   W --> C
 ```
 
-The [architecture and roadmap](https://ityashag.github.io/infraglass/docs/roadmap.html) page has
-the details, a comparison with other tools, and research notes on a visual editor and a team
-mode.
+## Limits
+
+- **Access is observed, not effective.** It's read from the policy text in your state. Conditions,
+  Deny statements, permission boundaries, SCPs, session policies and AWS-managed policies attached
+  by ARN aren't evaluated. Use it to decide what to look into, not as a verdict on who can do what.
+- **The AWS explorers and findings haven't been checked against real AWS provider output yet.**
+  Their tests run on a sample stack generated to match the provider's documented attributes. Tests
+  against recorded real plans and states, and a published accuracy report, come next. Please
+  [open an issue](https://github.com/ityashag/infraglass/issues) for anything wrong or missed.
+- **Provider support.** The graph, plans, risks, runs and CI work with any provider. Access, the
+  explorers and console links are AWS-only.
+
+The [assessment and roadmap](https://ityashag.github.io/infraglass/docs/roadmap.html) page has
+the architecture and a comparison with other tools.
 
 ## Roadmap
 
-Next: OpenTofu in CI, fuller policy-attachment evaluation, offline cost estimates, and several
-environments in one view. Later, after research: effective-permission evaluation, a visual editor
-that proposes minimal `.tf` diffs (never applies), and an optional team mode that receives
-redacted reports rather than state. See the
-[roadmap](https://ityashag.github.io/infraglass/docs/roadmap.html). Ideas and votes are welcome in
-[issues](https://github.com/ityashag/infraglass/issues).
+Now: checking accuracy (tests against real AWS provider output, an accuracy report, OpenTofu in
+CI) and trying it on real pull requests. Bigger ideas (cost estimates, several environments,
+effective permissions, a visual editor, a team mode) wait until people using it ask for them.
+[Issues](https://github.com/ityashag/infraglass/issues) are the place to ask.
 
 ## Contributing
 

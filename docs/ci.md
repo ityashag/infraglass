@@ -81,7 +81,7 @@ jobs:
           terraform_wrapper: false
       - run: terraform init -input=false
       - run: terraform plan -input=false -out=tfplan
-      - uses: ityashag/infraglass@<sha or v0.2.0>
+      - uses: ityashag/infraglass@<sha or v0.2.1>
         with:
           plan-file: tfplan
           fail-on: stateful-change,failed-check,high-finding
@@ -119,7 +119,7 @@ terraform-review:
   script:
     - terraform init -input=false
     - terraform plan -input=false -out=tfplan
-    - wget -qO- https://github.com/ityashag/infraglass/releases/download/v0.2.0/infraglass_0.2.0_linux_amd64.tar.gz | tar xz infraglass
+    - wget -qO- https://github.com/ityashag/infraglass/releases/download/v0.2.1/infraglass_0.2.1_linux_amd64.tar.gz | tar xz infraglass
     - ./infraglass check --plan-file tfplan --fail-on stateful-change,failed-check --json report.json --markdown report.md --html report.html
   artifacts:
     when: always

@@ -7,7 +7,7 @@ branding:
 
 inputs:
   working-directory:
-    description: Terraform working directory (already initialised) for plan-file or the current state.
+    description: Terraform working directory (already initialized) for plan-file or the current state.
     default: "."
   plan-file:
     description: Saved plan file (from terraform plan -out) inside working-directory.
@@ -31,7 +31,7 @@ inputs:
     description: Name of the uploaded artifact holding report.html, report.json and report.md. Empty skips the upload.
     default: infraglass-report
   version:
-    description: Infraglass release to install, such as v0.2.0, or "latest".
+    description: Infraglass release to install, such as v0.2.1, or "latest".
     default: latest
   install:
     description: Install Infraglass. Set to false to use an infraglass already on PATH.

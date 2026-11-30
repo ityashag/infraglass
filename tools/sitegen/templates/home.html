@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 {{template "head" .}}
-<title>Infraglass · See what Terraform built</title>
-<meta name="description" content="A read-only viewer that turns Terraform state and plans into one live picture: resources, dependencies, who can access what, and every apply as it happens.">
-<meta property="og:title" content="Infraglass · See what Terraform built">
-<meta property="og:description" content="Resources, dependencies, who can access what, and every apply as it happens. Read-only, local, any Terraform 1.x project.">
+<title>Infraglass · Review Terraform changes locally</title>
+<meta name="description" content="See which Terraform changes deserve a closer look, and why: data stores replaced, failed checks, drift and blast radius. Read-only, local, with CI gates.">
+<meta property="og:title" content="Infraglass · Review Terraform changes locally">
+<meta property="og:description" content="Which changes deserve a closer look, and why: data stores replaced, failed checks, drift and blast radius. Read-only, local, any Terraform 1.x project.">
 </head>
 <body class="home">
 {{template "nav" .}}
@@ -13,8 +13,8 @@
   <section class="hero">
     <img class="hero-logo" src="favicon.svg" width="88" height="88" alt="">
     <p class="eyebrow">Open source · read-only · runs on your machine</p>
-    <h1>See what Terraform built,<br><span>as one live picture.</span></h1>
-    <p class="lead">Infraglass turns your Terraform state or plan into a map of your infrastructure: every resource, how they depend on each other, and who can access what. Pipe an apply into it and watch the change happen, resource by resource.</p>
+    <h1>See which Terraform changes<br><span>deserve a closer look.</span></h1>
+    <p class="lead">Infraglass reads your plan and shows what to review first, and why: resources that hold data being replaced or deleted, failed checks, drift, and what depends on each change. In CI, the same review becomes a pull-request comment and gates that fail the build.</p>
     <div class="cta">
       <a class="button primary" href="demo/index.html">Open the live demo</a>
       <a class="button" href="docs/getting-started.html">Get started</a>
@@ -32,28 +32,28 @@ infraglass demo</code></pre>
 
   <section class="features">
     <article>
-      <h2>One picture</h2>
-      <p>Resources laid out from foundations to the things that use them, with service icons, modules and data sources. Links come from your configuration, from Terraform's recorded dependencies, and from attributes that point at another resource.</p>
+      <h2>Review first</h2>
+      <p>Risks ranked by severity: a database, bucket or table being replaced, a failed precondition or check block, drift, a change to something others depend on. Each resource shows its blast radius on the graph.</p>
     </article>
     <article>
-      <h2>Who can access what</h2>
-      <p>IAM, bucket and key policies in your state become access links, such as <em>this role can write to that table</em>. Risky statements are flagged: every action, every resource, public principals, PassRole on anything.</p>
+      <h2>Plans, attribute by attribute</h2>
+      <p>Creates, updates, replaces and deletes are color-coded, with a before-and-after view of every changed attribute and the attribute that forces each replacement.</p>
+    </article>
+    <article>
+      <h2>Gates in CI</h2>
+      <p><code>infraglass check --fail-on stateful-change,failed-check</code> writes HTML, Markdown and JSON reports and exits 3 when a gate trips. A GitHub Action posts the summary on the pull request.</p>
     </article>
     <article>
       <h2>Watch applies live</h2>
-      <p><code>terraform apply -json | infraglass record</code> animates each resource as it builds, with a timeline like a CI pipeline's stage view and a history of runs.</p>
+      <p><code>terraform apply -json | infraglass record</code> animates each resource as it builds, with a timeline, searchable logs, a history of runs and a plan-vs-apply table.</p>
     </article>
     <article>
-      <h2>Review plans properly</h2>
-      <p>Creates, updates, replaces and deletes are colour-coded, with a before-and-after view of every changed attribute and the attribute that forces each replacement.</p>
+      <h2>Observed access and explorers</h2>
+      <p>For AWS, policies in your state become access links, and the explorers show public subnets, open security groups and DynamoDB settings. They read policy text and configuration only: conditions, Deny, boundaries and SCPs aren't evaluated.</p>
     </article>
     <article>
-      <h2>Share and automate</h2>
-      <p><code>infraglass export</code> writes a single HTML file you can attach anywhere, or a Markdown summary to post on a pull request from CI.</p>
-    </article>
-    <article>
-      <h2>Safe by design</h2>
-      <p>Read-only, local, no cloud credentials, no telemetry. It reads only Terraform's documented JSON, so it works with any Terraform 1.x project and any provider.</p>
+      <h2>Read-only by design</h2>
+      <p>Read-only and local, with no account, no telemetry and no cloud API calls of its own. It reads only Terraform's documented JSON, so it works with any Terraform 1.x project and any provider.</p>
     </article>
   </section>
 
