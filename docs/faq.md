@@ -57,8 +57,9 @@ view; the graph is still one click away. Files up to 512 MB are accepted.
 - **`terraform graph`** draws configuration dependencies only. It shows no state, no access, no
   plans and no runs.
 - **Terraform visualisers** (Rover, InfraMap, Blast Radius and others) draw a graph of the
-  configuration or state. Infraglass adds who can access what, attribute-level plan review with
-  risks and blast radius, network and data explorers, live applies with logs, and CI gates.
+  configuration or state. Infraglass focuses on reviewing plans: risks, blast radius and
+  attribute-level changes, with CI gates. It also has observed-access and AWS explorer views and
+  live applies with logs.
 - **HCP Terraform, Spacelift and similar platforms** run Terraform for you. Infraglass leaves your
   workflow as it is and only reads its output.
 

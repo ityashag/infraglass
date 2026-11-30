@@ -65,5 +65,12 @@ For each table:
   source mappings, autoscaling targets).
 - **Findings:** point-in-time recovery off (medium), deletion protection off (low).
 
+## How far to trust it
+
+The explorers read the attributes the AWS provider writes to state. Their tests use a sample stack
+generated to match the provider's documented attributes, not yet recorded from the real provider,
+so an unusual configuration may be misread. Treat their findings as leads to check.
+[Open an issue](https://github.com/ityashag/infraglass/issues) for anything wrong or missed.
+
 Infraglass never reads table contents. A read-only, opt-in sample viewer is designed in the
 [roadmap](roadmap.md#research-a-dynamodb-data-viewer), but not built yet.
