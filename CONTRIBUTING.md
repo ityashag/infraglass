@@ -45,6 +45,19 @@ To regenerate after a Terraform release:
 make fixtures
 ```
 
+`testdata/fixtures/aws` holds output of the real AWS provider for the accuracy tests
+([docs/accuracy.md](docs/accuracy.md)), recorded by applying `testdata/terraform/aws` to
+LocalStack in Docker. The script never touches a real AWS account (see its header). To regenerate,
+or after changing the configuration:
+
+```bash
+make aws-fixtures                        # needs Docker and network access
+go test ./internal/accuracy -update      # rewrites docs/accuracy.md
+```
+
+Write what Infraglass should report in `testdata/fixtures/aws/expected/` before running it, so
+the expectations come from the configuration, not from the output.
+
 ## Pull requests
 
 - Keep each pull request to one change, with tests for new behavior.
