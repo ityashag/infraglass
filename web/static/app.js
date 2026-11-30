@@ -1770,10 +1770,27 @@
     if (atBottom) log.scrollTop = log.scrollHeight;
   }
 
+  // Notices stay few and short: the same message again bumps a count instead of stacking, at
+  // most three show at once, and a click dismisses one.
+  const MAX_TOASTS = 3;
   function toast(text, kind) {
-    const t = el("div", { class: `toast ${kind || ""}`, role: "status" }, el("span", { class: `dot ${kind || ""}` }), el("span", { text }));
-    $("toasts").append(t);
-    setTimeout(() => t.remove(), 5000);
+    const box = $("toasts");
+    const dismiss = (t) => { clearTimeout(t.timer); t.remove(); };
+    const same = [...box.children].find((t) => t.dataset.text === text);
+    if (same) {
+      const n = Number(same.dataset.count || 1) + 1;
+      same.dataset.count = n;
+      same.querySelector(".count").textContent = `×${n}`;
+      clearTimeout(same.timer);
+      same.timer = setTimeout(() => dismiss(same), 5000);
+      return;
+    }
+    const t = el("div", { class: `toast ${kind || ""}`, role: "status", title: "Dismiss", onclick: () => dismiss(t) },
+      el("span", { class: `dot ${kind || ""}` }), el("span", { text }), el("span", { class: "count" }));
+    t.dataset.text = text;
+    box.append(t);
+    t.timer = setTimeout(() => dismiss(t), 5000);
+    while (box.children.length > MAX_TOASTS) dismiss(box.firstElementChild);
   }
 
   function noteRunChanges(runs) {
@@ -1783,7 +1800,8 @@
     for (const r of runs) {
       const before = state.runStatus.get(r.id);
       state.runStatus.set(r.id, r.status);
-      if (first || before === r.status) continue;
+      // Runs that finished while the page was hidden are in the footer; no backlog of notices.
+      if (first || before === r.status || document.hidden) continue;
       const summary = r.summary ? ` (+${r.summary.add} ~${r.summary.change} −${r.summary.remove})` : "";
       if (before === undefined && r.status === "running") toast(`A Terraform ${r.operation || "run"} started`, "running");
       else if (r.status === "succeeded") toast(`Terraform ${r.operation || "apply"} succeeded${summary}`, "succeeded");

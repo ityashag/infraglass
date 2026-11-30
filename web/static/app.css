@@ -428,6 +428,9 @@ main { position: relative; flex: 1; display: flex; flex-direction: column; min-w
   background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent);
   border-radius: var(--radius); box-shadow: var(--shadow-lg); animation: slide .2s ease-out;
 }
+.toast { cursor: pointer; }
+.toast .count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.toast .count:empty { display: none; }
 .toast.succeeded { border-left-color: var(--complete); }
 .toast.failed { border-left-color: var(--errored); }
 @keyframes slide { from { transform: translateY(-8px); opacity: 0; } }
