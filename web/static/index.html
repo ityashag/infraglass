@@ -29,6 +29,7 @@
   </div>
   <button type="button" class="btn" id="reload" title="Read the state or plan again (R)">Reload</button>
   <button type="button" class="btn" id="export" title="Download the graph as SVG">Export</button>
+  <button type="button" class="btn" id="guide-toggle" title="How to get each analysis, in a minute">Guide</button>
   <button type="button" class="btn icon ghost" id="help-toggle" title="Keyboard shortcuts (?)">?</button>
 </header>
 
@@ -95,6 +96,27 @@
 
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<div class="tour" id="tour" hidden role="dialog" aria-labelledby="tour-title" aria-describedby="tour-text">
+  <div class="tour-spot" id="tour-spot"></div>
+  <div class="tour-card" id="tour-card">
+    <div class="tour-step" id="tour-step"></div>
+    <h3 id="tour-title"></h3>
+    <div class="tour-text" id="tour-text"></div>
+    <div class="tour-actions">
+      <button type="button" class="btn ghost" id="tour-skip">Skip</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="tour-back">Back</button>
+      <button type="button" class="btn primary" id="tour-next">Next</button>
+    </div>
+  </div>
+</div>
+
+<div class="tour-hint" id="tour-hint" hidden role="status">
+  <span><strong>New here?</strong> See the four questions Infraglass answers, and how to get each one for your project.</span>
+  <button type="button" class="btn primary" id="tour-hint-start">Show me</button>
+  <button type="button" class="btn ghost" id="tour-hint-dismiss">Not now</button>
+</div>
+
 <div class="overlay" id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-title">
   <div class="dialog">
     <div class="dialog-head"><h3 id="help-title">Keyboard shortcuts</h3><button type="button" class="btn icon ghost" id="help-close" title="Close">×</button></div>
@@ -108,6 +130,7 @@
       <dt><kbd>R</kbd></dt><dd>Reload the state or plan</dd>
       <dt><kbd>Esc</kbd></dt><dd>Close the panel or clear the search</dd>
       <dt><kbd>?</kbd></dt><dd>This list</dd>
+      <dt>Guide</dt><dd>How to get each analysis, in a minute</dd>
     </dl>
     <p class="muted small">Drag to pan, scroll or pinch to zoom, click a resource for its attributes, access and activity.</p>
   </div>
