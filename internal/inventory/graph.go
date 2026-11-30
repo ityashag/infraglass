@@ -18,11 +18,12 @@ const maxEdges = 50000
 const minIDLength = 8
 
 type builder struct {
-	snap     *Snapshot
-	byAddr   map[string]*Resource
-	byConfig map[string][]*Resource
-	edges    map[[2]string]*Edge
-	capped   bool
+	snap      *Snapshot
+	priorHigh map[string]bool // for a plan: high findings the prior state already had
+	byAddr    map[string]*Resource
+	byConfig  map[string][]*Resource
+	edges     map[[2]string]*Edge
+	capped    bool
 }
 
 func newBuilder(snap *Snapshot) *builder {
@@ -84,6 +85,7 @@ func (b *builder) linkConfiguration(root *tfjson.ConfigModule) {
 	idx.collect(root, "")
 	for path, mod := range idx.modules {
 		for _, cr := range mod.Resources {
+			b.recordAttrRefs(idx, path, cr)
 			from := joinModule(path, cr.Address)
 			refs := expressionRefs(cr.Expressions)
 			refs = append(refs, exprRefs(cr.CountExpression)...)
@@ -224,8 +226,11 @@ func parentModule(path string) string {
 // level down (as in terraform_data's input and output).
 func identities(r *Resource) []string {
 	var out []string
-	if s, ok := r.raw["arn"].(string); ok && s != "" {
-		out = append(out, s)
+	// A table's stream has its own ARN; a policy or mapping that names it is about the table.
+	for _, k := range []string{"arn", "stream_arn", "latest_stream_arn"} {
+		if s, ok := r.raw[k].(string); ok && s != "" {
+			out = append(out, s)
+		}
 	}
 	if s, ok := r.raw["id"].(string); ok && len(s) >= minIDLength {
 		out = append(out, s)
@@ -284,6 +289,7 @@ func (b *builder) linkValues() {
 
 // linkPolicies extracts policy documents, records findings and adds grant edges.
 func (b *builder) linkPolicies() {
+	home := b.homeAccount()
 	var all []arnRef
 	for _, r := range b.snap.Resources {
 		for _, a := range arnsOf(r) {
@@ -292,13 +298,38 @@ func (b *builder) linkPolicies() {
 	}
 	for _, r := range b.snap.Resources {
 		docs := policy.Extract(r.raw)
+		if mirrored := mirroredPolicyPaths(r, b.snap.Resources); len(mirrored) > 0 {
+			kept := docs[:0]
+			for _, d := range docs {
+				if !mirrored[d.Path] {
+					kept = append(kept, d)
+				}
+			}
+			docs = kept
+		}
 		if len(docs) == 0 {
 			continue
 		}
 		r.Policies = docs
+		// A data source's document (aws_iam_policy_document) is an input: its risk shows
+		// wherever it's attached, so it gets no findings or links of its own. An endpoint
+		// policy only narrows what can pass through the endpoint; it grants nothing.
+		if r.Mode == "data" {
+			continue
+		}
+		if restrictingPolicyTypes[r.Type] {
+			for i := range r.Policies {
+				r.Policies[i].Kind = policy.KindRestricting
+			}
+			continue
+		}
 		grantee := b.granteeOf(r)
+		account := accountOf(r.raw)
+		if account == "" {
+			account = home
+		}
 		for _, doc := range docs {
-			r.Findings = append(r.Findings, policy.Analyze(doc)...)
+			r.Findings = append(r.Findings, policy.AnalyzeOwned(doc, account)...)
 			for _, st := range doc.Statements {
 				if !strings.EqualFold(st.Effect, "Allow") {
 					continue
@@ -539,11 +570,20 @@ func (b *builder) explore() {
 			}
 		}
 	}
+	// A broad AWS-managed policy is flagged where it's attached: on the attachment resource, or
+	// on the role when the role lists it itself and no attachment resource does.
+	for _, r := range s.Resources {
+		if r.Mode == "managed" && policyAttachmentTypes[r.Type] {
+			if f, ok := broadManagedFinding(str(r.raw, "policy_arn")); ok {
+				r.Findings = append(r.Findings, f)
+			}
+		}
+	}
 	if iam := s.Insights.IAM; iam != nil {
 		for _, role := range iam.Roles {
 			r := b.byAddr[role.Address]
-			for _, f := range role.Findings {
-				if r != nil && f.Rule == "broad-managed-policy" {
+			for _, p := range role.Policies {
+				if f, ok := broadManagedFinding(p.ARN); ok && r != nil && p.Kind == "attached" && p.Address == "" {
 					r.Findings = append(r.Findings, f)
 				}
 			}
@@ -554,4 +594,34 @@ func (b *builder) explore() {
 			r.Findings = append(r.Findings, t.Findings...)
 		}
 	}
+}
+
+// restrictingPolicyTypes hold policies that limit access rather than grant it.
+var restrictingPolicyTypes = map[string]bool{
+	"aws_vpc_endpoint":         true,
+	"aws_vpc_endpoint_policy":  true,
+	"aws_organizations_policy": true,
+}
+
+// accountOf is the AWS account in a resource's own ARN, or "".
+func accountOf(values map[string]any) string {
+	arn, _ := values["arn"].(string)
+	parts := strings.SplitN(arn, ":", 6)
+	if len(parts) == 6 && parts[0] == "arn" && len(parts[4]) == 12 {
+		return parts[4]
+	}
+	return ""
+}
+
+// homeAccount is the account the configuration runs in, from an aws_caller_identity data
+// source, for resources whose own ARN isn't known yet (in a plan, before they exist).
+func (b *builder) homeAccount() string {
+	for _, r := range b.snap.Resources {
+		if r.Mode == "data" && r.Type == "aws_caller_identity" {
+			if id := str(r.raw, "account_id"); len(id) == 12 {
+				return id
+			}
+		}
+	}
+	return ""
 }

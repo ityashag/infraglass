@@ -166,6 +166,7 @@ type Outcome struct {
 	Applied      int           `json:"applied"`
 	Failed       int           `json:"failed"`
 	InProgress   int           `json:"in_progress"`
+	Incomplete   int           `json:"incomplete"`
 	NotAttempted int           `json:"not_attempted"`
 	Unplanned    int           `json:"unplanned"`
 	Resources    []OutcomeItem `json:"resources"`
@@ -175,16 +176,19 @@ type Outcome struct {
 type OutcomeItem struct {
 	Address string  `json:"address"`
 	Planned string  `json:"planned,omitempty"`
-	Result  string  `json:"result"` // applied, failed, in-progress, not-attempted, unplanned
+	Result  string  `json:"result"` // applied, failed, in-progress, incomplete, not-attempted, unplanned
 	Seconds float64 `json:"seconds,omitempty"`
 	Error   string  `json:"error,omitempty"`
 }
 
 // Outcome results.
 const (
-	ResultApplied      = "applied"
-	ResultFailed       = "failed"
-	ResultInProgress   = "in-progress"
+	ResultApplied    = "applied"
+	ResultFailed     = "failed"
+	ResultInProgress = "in-progress"
+	// ResultIncomplete is a change that started but never finished in a run that has ended,
+	// such as a replace whose destroy finished and whose create never ran.
+	ResultIncomplete   = "incomplete"
 	ResultNotAttempted = "not-attempted"
 	ResultUnplanned    = "unplanned"
 )
@@ -220,8 +224,10 @@ func Compare(plan *inventory.Snapshot, run *live.Run) *Outcome {
 			if len(st.Errors) > 0 {
 				item.Error = st.Errors[0]
 			}
-		default:
+		case run.Status == live.StatusRunning:
 			item.Result = ResultInProgress
+		default:
+			item.Result = ResultIncomplete
 		}
 		if st != nil {
 			item.Seconds = st.Elapsed
@@ -246,6 +252,8 @@ func (o *Outcome) add(item OutcomeItem) {
 		o.Failed++
 	case ResultInProgress:
 		o.InProgress++
+	case ResultIncomplete:
+		o.Incomplete++
 	case ResultNotAttempted:
 		o.NotAttempted++
 	case ResultUnplanned:

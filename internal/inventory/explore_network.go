@@ -107,13 +107,76 @@ type netBuilder struct {
 	sgByID     map[string]*SecurityGroup
 	subnets    []*Subnet
 	subnetVPC  map[*Subnet]string
+	types      map[string]string // address to resource type
+}
+
+// keys identifies what attr points at: its value (or values), or, when the value is still
+// unknown in a plan, "addr:" keys for the instances its configuration refers to. Containers
+// are registered under both, and never under an empty key.
+func (nb *netBuilder) keys(r *Resource, attr string) []string {
+	v := valuesOf(r)
+	if s := str(v, attr); s != "" {
+		return []string{s}
+	}
+	if l := strs(v, attr); len(l) > 0 {
+		return l
+	}
+	var out []string
+	for _, a := range r.refs[attr] {
+		out = append(out, "addr:"+a)
+	}
+	return out
+}
+
+// key is keys when it names exactly one target, else "".
+func (nb *netBuilder) key(r *Resource, attr string) string {
+	if k := nb.keys(r, attr); len(k) == 1 {
+		return k[0]
+	}
+	return ""
+}
+
+// register adds an entry under a resource's ID (when known) and its address.
+func register[T any](m map[string]T, id, addr string, v T) {
+	if id != "" {
+		m[id] = v
+	}
+	m["addr:"+addr] = v
+}
+
+// targetKinds names the route target a resource type is, for routes whose target ID is unknown.
+var targetKinds = map[string]string{
+	"aws_internet_gateway": "internet", "aws_egress_only_internet_gateway": "egress-only", "aws_nat_gateway": "nat",
+	"aws_ec2_transit_gateway": "transit", "aws_vpc_peering_connection": "peering", "aws_vpc_endpoint": "endpoint",
+	"aws_network_interface": "interface", "aws_vpn_gateway": "vpn",
+}
+
+// fillTarget completes a route whose target ID is unknown from the references of attrs.
+func (nb *netBuilder) fillTarget(route *Route, r *Resource, attrs ...string) {
+	if route.Target != "" {
+		return
+	}
+	var found []string
+	for _, attr := range attrs {
+		for _, a := range r.refs[attr] {
+			if targetKinds[nb.types[a]] != "" {
+				found = appendUnique(found, a)
+			}
+		}
+	}
+	if len(found) == 1 {
+		route.Target, route.TargetAddress, route.TargetKind = found[0], found[0], targetKinds[nb.types[found[0]]]
+	}
 }
 
 func buildNetwork(rs []*Resource) *Network {
 	nb := &netBuilder{
 		n: &Network{VPCs: []*VPC{}, SecurityGroups: []*SecurityGroup{}}, idx: newIDIndex(rs),
 		vpcByID: map[string]*VPC{}, subnetByID: map[string]*Subnet{}, rtByID: map[string]*RouteTable{},
-		sgByID: map[string]*SecurityGroup{}, subnetVPC: map[*Subnet]string{},
+		sgByID: map[string]*SecurityGroup{}, subnetVPC: map[*Subnet]string{}, types: map[string]string{},
+	}
+	for _, r := range rs {
+		nb.types[r.Address] = r.Type
 	}
 	for _, r := range rs {
 		if r.Type == "aws_vpc" || r.Type == "aws_default_vpc" {
@@ -123,7 +186,7 @@ func buildNetwork(rs []*Resource) *Network {
 				Subnets: []*Subnet{}, RouteTables: []*RouteTable{}, Gateways: []*Gateway{}, SecurityGroups: []string{},
 			}
 			nb.n.VPCs = append(nb.n.VPCs, vpc)
-			nb.vpcByID[vpc.ID] = vpc
+			register(nb.vpcByID, vpc.ID, r.Address, vpc)
 		}
 	}
 	for _, r := range rs {
@@ -148,19 +211,25 @@ func (nb *netBuilder) addContainer(r *Resource) {
 	case "aws_subnet":
 		sn := &Subnet{Address: r.Address, ID: str(v, "id"), Name: tagName(v), CIDR: str(v, "cidr_block"), Zone: str(v, "availability_zone"), Resources: []string{}}
 		nb.subnets = append(nb.subnets, sn)
-		nb.subnetByID[sn.ID] = sn
-		nb.subnetVPC[sn] = str(v, "vpc_id")
+		register(nb.subnetByID, sn.ID, r.Address, sn)
+		nb.subnetVPC[sn] = nb.key(r, "vpc_id")
 	case "aws_route_table", "aws_default_route_table":
 		rt := &RouteTable{Address: r.Address, ID: str(v, "id"), Routes: []Route{}, Subnets: []string{}}
-		for _, b := range blocks(v, "route") {
-			rt.Routes = append(rt.Routes, routeFrom(b, nb.idx))
+		routes := blocks(v, "route")
+		for _, b := range routes {
+			route := routeFrom(b, nb.idx)
+			if len(routes) == 1 {
+				// Inline routes share one expression, so a lone route's target is unambiguous.
+				nb.fillTarget(&route, r, "route")
+			}
+			rt.Routes = append(rt.Routes, route)
 		}
-		nb.rtByID[rt.ID] = rt
-		if vpc := nb.vpcByID[str(v, "vpc_id")]; vpc != nil {
+		register(nb.rtByID, rt.ID, r.Address, rt)
+		if vpc := nb.vpcByID[nb.key(r, "vpc_id")]; vpc != nil {
 			vpc.RouteTables = append(vpc.RouteTables, rt)
 		}
 	case "aws_security_group", "aws_default_security_group":
-		sg := &SecurityGroup{Address: r.Address, ID: str(v, "id"), Name: str(v, "name"), VPC: str(v, "vpc_id"), Ingress: []SGRule{}, Egress: []SGRule{}, UsedBy: []string{}}
+		sg := &SecurityGroup{Address: r.Address, ID: str(v, "id"), Name: str(v, "name"), VPC: nb.key(r, "vpc_id"), Ingress: []SGRule{}, Egress: []SGRule{}, UsedBy: []string{}}
 		for _, b := range blocks(v, "ingress") {
 			sg.Ingress = append(sg.Ingress, sgRuleFrom(b, nb.idx))
 		}
@@ -168,7 +237,7 @@ func (nb *netBuilder) addContainer(r *Resource) {
 			sg.Egress = append(sg.Egress, sgRuleFrom(b, nb.idx))
 		}
 		nb.n.SecurityGroups = append(nb.n.SecurityGroups, sg)
-		nb.sgByID[sg.ID] = sg
+		register(nb.sgByID, sg.ID, r.Address, sg)
 	}
 }
 
@@ -177,41 +246,49 @@ func (nb *netBuilder) addReference(r *Resource) {
 	v := valuesOf(r)
 	switch r.Type {
 	case "aws_route":
-		if rt := nb.rtByID[str(v, "route_table_id")]; rt != nil {
-			rt.Routes = append(rt.Routes, routeFrom(v, nb.idx))
+		if rt := nb.rtByID[nb.key(r, "route_table_id")]; rt != nil {
+			route := routeFrom(v, nb.idx)
+			nb.fillTarget(&route, r, "gateway_id", "nat_gateway_id", "egress_only_gateway_id", "transit_gateway_id",
+				"vpc_peering_connection_id", "vpc_endpoint_id", "network_interface_id")
+			rt.Routes = append(rt.Routes, route)
 		}
 	case "aws_route_table_association":
-		rt, sn := nb.rtByID[str(v, "route_table_id")], nb.subnetByID[str(v, "subnet_id")]
+		rt, sn := nb.rtByID[nb.key(r, "route_table_id")], nb.subnetByID[nb.key(r, "subnet_id")]
 		if rt != nil && sn != nil {
 			sn.RouteTable = rt.Address
 			rt.Subnets = append(rt.Subnets, sn.Address)
 		}
 	case "aws_main_route_table_association":
-		if rt := nb.rtByID[str(v, "route_table_id")]; rt != nil {
+		if rt := nb.rtByID[nb.key(r, "route_table_id")]; rt != nil {
 			rt.Main = true
 		}
 	case "aws_internet_gateway", "aws_egress_only_internet_gateway":
 		kind := map[string]string{"aws_internet_gateway": "internet", "aws_egress_only_internet_gateway": "egress-only"}[r.Type]
-		if vpc := nb.vpcByID[str(v, "vpc_id")]; vpc != nil {
+		if vpc := nb.vpcByID[nb.key(r, "vpc_id")]; vpc != nil {
 			vpc.Gateways = append(vpc.Gateways, &Gateway{Address: r.Address, Kind: kind, ID: str(v, "id")})
 		}
 	case "aws_nat_gateway":
-		if sn := nb.subnetByID[str(v, "subnet_id")]; sn != nil {
+		if sn := nb.subnetByID[nb.key(r, "subnet_id")]; sn != nil {
 			if vpc := nb.vpcByID[nb.subnetVPC[sn]]; vpc != nil {
 				vpc.Gateways = append(vpc.Gateways, &Gateway{Address: r.Address, Kind: "nat", ID: str(v, "id"), Subnet: sn.Address})
 			}
 		}
 	case "aws_vpc_endpoint":
-		if vpc := nb.vpcByID[str(v, "vpc_id")]; vpc != nil {
+		if vpc := nb.vpcByID[nb.key(r, "vpc_id")]; vpc != nil {
 			vpc.Gateways = append(vpc.Gateways, &Gateway{Address: r.Address, Kind: "endpoint " + lastPart(str(v, "service_name")), ID: str(v, "id")})
 		}
 	case "aws_security_group_rule", "aws_vpc_security_group_ingress_rule", "aws_vpc_security_group_egress_rule":
-		sg := nb.sgByID[str(v, "security_group_id")]
+		sg := nb.sgByID[nb.key(r, "security_group_id")]
 		if sg == nil {
 			return
 		}
 		rule := sgRuleFrom(v, nb.idx)
 		rule.From = r.Address
+		if str(v, "referenced_security_group_id") == "" && str(v, "source_security_group_id") == "" {
+			for _, attr := range []string{"referenced_security_group_id", "source_security_group_id"} {
+				rule.Sources = append(rule.Sources, refsOfType(r, attr, "aws_security_group", nb.types)...)
+			}
+		}
 		if str(v, "type") == "egress" || r.Type == "aws_vpc_security_group_egress_rule" {
 			sg.Egress = append(sg.Egress, rule)
 		} else {
@@ -224,8 +301,8 @@ func (nb *netBuilder) addReference(r *Resource) {
 // attribute name, for every resource type.
 func (nb *netBuilder) place(r *Resource) {
 	v := valuesOf(r)
-	if r.Type != "aws_subnet" && r.Type != "aws_route_table_association" && r.Type != "aws_nat_gateway" {
-		for _, id := range idsUnder(v, "subnet") {
+	if !notPlaced[r.Type] {
+		for _, id := range append(idsUnder(v, "subnet"), nb.refKeys(r, "subnet", "aws_subnet")...) {
 			if sn := nb.subnetByID[id]; sn != nil {
 				sn.Resources = appendUnique(sn.Resources, r.Address)
 			}
@@ -234,11 +311,38 @@ func (nb *netBuilder) place(r *Resource) {
 	if strings.HasPrefix(r.Type, "aws_security_group") || strings.HasPrefix(r.Type, "aws_vpc_security_group") {
 		return
 	}
-	for _, id := range idsUnder(v, "security_group") {
+	for _, id := range append(idsUnder(v, "security_group"), nb.refKeys(r, "security_group", "aws_security_group")...) {
 		if sg := nb.sgByID[id]; sg != nil {
 			sg.UsedBy = appendUnique(sg.UsedBy, r.Address)
 		}
 	}
+}
+
+// notPlaced are types that name subnets without sitting in them: the subnet itself, what links
+// a subnet to a route table, NAT gateways (shown as gateways) and subnet groups (what uses the
+// group is placed instead).
+var notPlaced = map[string]bool{
+	"aws_subnet": true, "aws_route_table_association": true, "aws_nat_gateway": true,
+	"aws_db_subnet_group": true, "aws_elasticache_subnet_group": true, "aws_redshift_subnet_group": true,
+	"aws_dms_replication_subnet_group": true, "aws_docdb_subnet_group": true, "aws_neptune_subnet_group": true,
+}
+
+// refKeys returns "addr:" keys for the instances of typ that r's attributes named like key
+// refer to, for values that are unknown in a plan.
+func (nb *netBuilder) refKeys(r *Resource, key, typ string) []string {
+	var out []string
+	for attr, targets := range r.refs {
+		if !strings.Contains(attr, key) {
+			continue
+		}
+		for _, t := range targets {
+			if nb.types[t] == typ {
+				out = appendUnique(out, "addr:"+t)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // placeBySubnetGroup places databases and caches through their subnet groups.
@@ -246,14 +350,12 @@ func (nb *netBuilder) placeBySubnetGroup(rs []*Resource) {
 	groups := map[string][]string{}
 	for _, r := range rs {
 		if r.Type == "aws_db_subnet_group" || r.Type == "aws_elasticache_subnet_group" {
-			v := valuesOf(r)
-			groups[str(v, "name")] = strs(v, "subnet_ids")
+			register(groups, str(valuesOf(r), "name"), r.Address, nb.keys(r, "subnet_ids"))
 		}
 	}
 	for _, r := range rs {
-		v := valuesOf(r)
 		for _, key := range []string{"db_subnet_group_name", "subnet_group_name"} {
-			for _, id := range groups[str(v, key)] {
+			for _, id := range groups[nb.key(r, key)] {
 				if sn := nb.subnetByID[id]; sn != nil {
 					sn.Resources = appendUnique(sn.Resources, r.Address)
 				}
@@ -460,6 +562,7 @@ type idIndex map[string]string
 func newIDIndex(rs []*Resource) idIndex {
 	idx := idIndex{}
 	for _, r := range rs {
+		idx["addr:"+r.Address] = r.Address
 		v := valuesOf(r)
 		for _, k := range []string{"id", "arn"} {
 			if s := str(v, k); s != "" {

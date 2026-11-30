@@ -125,3 +125,39 @@ func TestMarkdownShowsGatesRisksDriftChecksAndOutcome(t *testing.T) {
 		t.Errorf("a failed check's risk row lacks its address or reads badly:\n%s", md)
 	}
 }
+
+func TestAStartedChangeIsIncompleteOnceTheRunEnds(t *testing.T) {
+	plan := payload(t, "plan_change.json").Snapshot
+	var replaced string
+	for _, r := range plan.Resources {
+		if r.Action == "replace" {
+			replaced = r.Address
+			break
+		}
+	}
+	if replaced == "" {
+		t.Fatal("fixture has no replace")
+	}
+	run := live.NewRun("r", nil)
+	for _, l := range []string{
+		`{"type":"version","ui":"1.3"}`,
+		`{"type":"apply_start","hook":{"resource":{"addr":"` + replaced + `"},"action":"delete"}}`,
+	} {
+		run.Apply([]byte(l))
+	}
+	result := func() string {
+		for _, item := range Compare(plan, run).Resources {
+			if item.Address == replaced {
+				return item.Result
+			}
+		}
+		return ""
+	}
+	if got := result(); got != ResultInProgress {
+		t.Errorf("while running: %q, want %q", got, ResultInProgress)
+	}
+	run.Apply([]byte(`{"@level":"error","type":"diagnostic","diagnostic":{"severity":"error","summary":"boom"}}`))
+	if got := result(); got != ResultIncomplete {
+		t.Errorf("after the run failed: %q, want %q", got, ResultIncomplete)
+	}
+}

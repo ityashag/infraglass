@@ -2,6 +2,8 @@ package inventory
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -58,5 +60,89 @@ func TestSensitiveValuesNeverReachAPlanSnapshot(t *testing.T) {
 	// The change itself is still reported, masked.
 	if c := snap.Resources[0].Changes; len(c) != 1 || c[0].After != SensitivePlaceholder {
 		t.Errorf("changes = %+v", c)
+	}
+}
+
+// sensitiveStrings collects every string value a state marks sensitive.
+func sensitiveStrings(values, marks any, out *[]string) {
+	switch m := marks.(type) {
+	case bool:
+		if m {
+			collectStrings(values, out)
+		}
+	case map[string]any:
+		v, _ := values.(map[string]any)
+		for k, mk := range m {
+			sensitiveStrings(v[k], mk, out)
+		}
+	case []any:
+		v, _ := values.([]any)
+		for i, mk := range m {
+			if i < len(v) {
+				sensitiveStrings(v[i], mk, out)
+			}
+		}
+	}
+}
+
+func collectStrings(v any, out *[]string) {
+	switch t := v.(type) {
+	case string:
+		if len(t) >= 8 {
+			*out = append(*out, t)
+		}
+	case map[string]any:
+		for _, x := range t {
+			collectStrings(x, out)
+		}
+	case []any:
+		for _, x := range t {
+			collectStrings(x, out)
+		}
+	}
+}
+
+// The real AWS provider's state (recorded against LocalStack) holds a generated access key
+// secret and secret strings, one of them a policy document allowing everything to everyone.
+func TestRealAWSSensitiveValuesNeverReachTheSnapshot(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "testdata", "fixtures", "aws", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct {
+		Values struct {
+			Root struct {
+				Resources []struct {
+					Address   string         `json:"address"`
+					Values    map[string]any `json:"values"`
+					Sensitive map[string]any `json:"sensitive_values"`
+				} `json:"resources"`
+			} `json:"root_module"`
+		} `json:"values"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	var secrets []string
+	for _, r := range st.Values.Root.Resources {
+		sensitiveStrings(r.Values, r.Sensitive, &secrets)
+	}
+	if len(secrets) < 3 {
+		t.Fatalf("expected the fixture's sensitive values (access key secret, secret strings), found %d", len(secrets))
+	}
+	snap := loadFixture(t, filepath.Join("aws", "state.json"), Options{ShowAccountIDs: true})
+	data, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range secrets {
+		if strings.Contains(string(data), s) {
+			t.Errorf("a sensitive value (%d characters) reached the snapshot", len(s))
+		}
+	}
+	for _, r := range snap.Resources {
+		if r.Address == "aws_secretsmanager_secret_version.hidden_policy" && (len(r.Policies) > 0 || len(r.Findings) > 0) {
+			t.Errorf("the policy inside the sensitive secret was parsed: %d policies, %d findings", len(r.Policies), len(r.Findings))
+		}
 	}
 }

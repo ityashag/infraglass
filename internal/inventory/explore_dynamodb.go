@@ -159,9 +159,12 @@ func addTableAccess(t *DynamoTable, s *Snapshot, tableARN, streamARN string) {
 	access := map[string]map[string]bool{}
 	scopes := map[string]map[string]bool{}
 	for _, holder := range s.Resources {
-		grantee := granteeOfValues(holder, s)
+		if holder.Mode == "data" {
+			continue
+		}
+		grantees := granteesOfValues(holder, s)
 		for _, d := range holder.Policies {
-			if d.Kind == "trust" {
+			if d.Kind == "trust" || d.Kind == policy.KindRestricting {
 				continue
 			}
 			for _, st := range d.Statements {
@@ -170,12 +173,14 @@ func addTableAccess(t *DynamoTable, s *Snapshot, tableARN, streamARN string) {
 					continue
 				}
 				for _, scope := range statementScopes(st, tableARN, streamARN) {
-					if access[grantee] == nil {
-						access[grantee], scopes[grantee] = map[string]bool{}, map[string]bool{}
-					}
-					scopes[grantee][scope] = true
-					for _, a := range actions {
-						access[grantee][a] = true
+					for _, grantee := range grantees {
+						if access[grantee] == nil {
+							access[grantee], scopes[grantee] = map[string]bool{}, map[string]bool{}
+						}
+						scopes[grantee][scope] = true
+						for _, a := range actions {
+							access[grantee][a] = true
+						}
 					}
 				}
 			}
@@ -256,8 +261,12 @@ func splitActions(set map[string]bool) (reads, writes []string) {
 // addTableReferences lists what is linked to the table by value (environment variables,
 // mappings) and autoscaling targets for it.
 func addTableReferences(t *DynamoTable, s *Snapshot, addr string) {
+	data := map[string]bool{}
+	for _, r := range s.Resources {
+		data[r.Address] = r.Mode == "data"
+	}
 	for _, e := range s.Edges {
-		if e.To == addr && hasKind(e, EdgeValue) {
+		if e.To == addr && hasKind(e, EdgeValue) && !data[e.From] {
 			t.References = appendUnique(t.References, e.From)
 		}
 	}
@@ -289,21 +298,42 @@ func isRead(action string) bool {
 	return strings.HasPrefix(action, "get") || strings.HasPrefix(action, "describe") || strings.HasPrefix(action, "list")
 }
 
-// granteeOfValues is the role a policy resource grants to (its "role" attribute), else itself.
-func granteeOfValues(r *Resource, s *Snapshot) string {
-	role := str(valuesOf(r), "role")
-	if role == "" {
-		return r.Address
-	}
-	for _, c := range s.Resources {
-		if c.Type == "aws_iam_role" {
-			v := valuesOf(c)
-			if str(v, "name") == role || str(v, "arn") == role || str(v, "id") == role {
-				return c.Address
+// granteesOfValues are the roles a policy resource grants to: its "role" attribute for an
+// inline policy, or every role a customer-managed policy is attached to. A policy nothing in
+// the state attaches stands for itself.
+func granteesOfValues(r *Resource, s *Snapshot) []string {
+	roleAddr := func(ref string) string {
+		for _, c := range s.Resources {
+			if c.Type == "aws_iam_role" {
+				v := valuesOf(c)
+				if ref != "" && (str(v, "name") == ref || str(v, "arn") == ref || str(v, "id") == ref) {
+					return c.Address
+				}
 			}
 		}
+		return ""
 	}
-	return r.Address
+	if r.Type == "aws_iam_policy" {
+		arn := str(valuesOf(r), "arn")
+		var out []string
+		for _, a := range s.Resources {
+			if arn == "" || a.Type != "aws_iam_role_policy_attachment" || str(valuesOf(a), "policy_arn") != arn {
+				continue
+			}
+			if role := roleAddr(str(valuesOf(a), "role")); role != "" {
+				out = appendUnique(out, role)
+			}
+		}
+		if len(out) > 0 {
+			sort.Strings(out)
+			return out
+		}
+		return []string{r.Address}
+	}
+	if role := roleAddr(str(valuesOf(r), "role")); role != "" {
+		return []string{role}
+	}
+	return []string{r.Address}
 }
 
 func lastSegment(s string) string {

@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	tfjson "github.com/hashicorp/terraform-json"
+
+	"github.com/ityashag/infraglass/internal/policy"
 )
 
 // ErrNotTerraformJSON means the input is neither `terraform show -json` state nor plan output.
@@ -122,6 +124,7 @@ func FromPlan(plan *tfjson.Plan, opts Options) *Snapshot {
 		snap.Notes = append(snap.Notes, "This plan is incomplete: some changes were deferred to a later plan.")
 	}
 	b := newBuilder(snap)
+	b.priorHigh = priorHighFindings(plan.PriorState, opts)
 	for addr, list := range deps {
 		for _, dep := range list {
 			b.linkConfig(addr, dep, EdgeDependsOn)
@@ -132,6 +135,23 @@ func FromPlan(plan *tfjson.Plan, opts Options) *Snapshot {
 	}
 	b.finish(opts)
 	return snap
+}
+
+// priorHighFindings lists the high findings ("address rule") the state already had before the
+// plan, so an update is only blamed for the risks it brings in.
+func priorHighFindings(prior *tfjson.State, opts Options) map[string]bool {
+	out := map[string]bool{}
+	if prior == nil || prior.Values == nil || prior.Values.RootModule == nil {
+		return out
+	}
+	for _, r := range FromState(prior, Options{ShowAccountIDs: opts.ShowAccountIDs, Now: opts.Now}).Resources {
+		for _, f := range r.Findings {
+			if f.Severity == policy.SeverityHigh {
+				out[r.Address+" "+f.Rule] = true
+			}
+		}
+	}
+	return out
 }
 
 func walkStateModule(m *tfjson.StateModule, f func(*tfjson.StateResource)) {

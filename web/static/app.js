@@ -1005,13 +1005,14 @@
     }
     const rows = [];
     const planned = state.snap.resources.filter((r) => ["create", "update", "replace", "delete", "forget"].includes(r.action));
-    const counts = { applied: 0, failed: 0, "in-progress": 0, "not-attempted": 0, unplanned: 0 };
+    const counts = { applied: 0, failed: 0, incomplete: 0, "in-progress": 0, "not-attempted": 0, unplanned: 0 };
     for (const r of planned) {
       const st = run.resources[r.address];
       let result = "not-attempted";
       if (st && st.phase === "complete") result = "applied";
       else if (st && st.phase === "errored") result = "failed";
-      else if ((st && st.started) || run.status === "running") result = "in-progress";
+      else if (run.status === "running") result = "in-progress";
+      else if (st && st.started) result = "incomplete";
       counts[result]++;
       rows.push([r.address, r.action, result, st ? st.elapsed_seconds : 0, st && st.errors ? st.errors[0] : ""]);
     }
@@ -1022,11 +1023,11 @@
       rows.push([addr, "", "unplanned", st.elapsed_seconds, ""]);
     }
     body.append(el("div", { class: "outcome-sum" },
-      Object.entries(counts).filter(([, n]) => n).map(([k, n]) => el("span", { class: `pill ${k === "applied" ? "complete" : k === "failed" ? "errored" : k === "unplanned" ? "update" : "pending"}`, text: `${n} ${k}` }))));
+      Object.entries(counts).filter(([, n]) => n).map(([k, n]) => el("span", { class: `pill ${k === "applied" ? "complete" : k === "failed" || k === "incomplete" ? "errored" : k === "unplanned" ? "update" : "pending"}`, text: `${n} ${k}` }))));
     body.append(el("table", { class: "grid" }, el("thead", null, el("tr", null, ["Resource", "Planned", "Result", "Took", "Error"].map((h) => el("th", { text: h })))),
       el("tbody", null, rows.map(([addr, action, result, secs, err]) => el("tr", { onclick: () => select(addr) },
         el("td", { class: "addr", text: addr }), el("td", null, action ? el("span", { class: `pill ${action}`, text: action }) : ""),
-        el("td", null, el("span", { class: `pill ${result === "applied" ? "complete" : result === "failed" ? "errored" : "pending"}`, text: result })),
+        el("td", null, el("span", { class: `pill ${result === "applied" ? "complete" : result === "failed" || result === "incomplete" ? "errored" : "pending"}`, text: result })),
         el("td", { text: secs ? fmtDuration(secs) : "" }), el("td", { text: err || "" }))))));
   }
 

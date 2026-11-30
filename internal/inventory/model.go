@@ -105,6 +105,9 @@ type Resource struct {
 	// from a resource can contain a value Terraform marked sensitive.
 	raw        map[string]any
 	configAddr string
+	// refs maps an attribute to the instances its configuration refers to (plans only), for
+	// when the attribute's value is still unknown.
+	refs       map[string][]string
 	consoleURL string
 }
 

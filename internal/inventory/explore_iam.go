@@ -166,12 +166,12 @@ func (ix *iamIndex) linkToRole(r *Resource) {
 		}
 	case "aws_iam_role_policy_attachment":
 		if role := ix.roleByKey[str(v, "role")]; role != nil {
-			role.Policies = append(role.Policies, RolePolicy{Kind: "attached", ARN: str(v, "policy_arn"), Address: r.Address})
+			role.attach(str(v, "policy_arn"), r.Address)
 		}
 	case "aws_iam_policy_attachment":
 		for _, name := range strs(v, "roles") {
 			if role := ix.roleByKey[name]; role != nil {
-				role.Policies = append(role.Policies, RolePolicy{Kind: "attached", ARN: str(v, "policy_arn"), Address: r.Address})
+				role.attach(str(v, "policy_arn"), r.Address)
 			}
 		}
 	case "aws_iam_instance_profile":
@@ -187,6 +187,36 @@ func (ix *iamIndex) linkToRole(r *Resource) {
 			}
 		}
 	}
+}
+
+// attach records an attachment resource. A refreshed role already lists the ARN in
+// managed_policy_arns; the attachment fills in that entry instead of adding a second one.
+func (role *IAMRole) attach(arn, addr string) {
+	for i, p := range role.Policies {
+		if p.Kind == "attached" && p.ARN == arn && p.Address == "" {
+			role.Policies[i].Address = addr
+			return
+		}
+	}
+	role.Policies = append(role.Policies, RolePolicy{Kind: "attached", ARN: arn, Address: addr})
+}
+
+// broadManagedFinding is the finding for attaching a broad AWS-managed policy, if arn is one.
+func broadManagedFinding(arn string) (policy.Finding, bool) {
+	if !strings.Contains(arn, ":iam::aws:policy/") {
+		return policy.Finding{}, false
+	}
+	name := arn[strings.LastIndex(arn, "/")+1:]
+	msg, ok := broadManagedPolicies[name]
+	return policy.Finding{Severity: policy.SeverityHigh, Rule: "broad-managed-policy", Message: msg, Path: "attached " + name}, ok
+}
+
+// policyAttachmentTypes attach a managed policy to a role, user or group.
+var policyAttachmentTypes = map[string]bool{
+	"aws_iam_role_policy_attachment":  true,
+	"aws_iam_user_policy_attachment":  true,
+	"aws_iam_group_policy_attachment": true,
+	"aws_iam_policy_attachment":       true,
 }
 
 // completeRole resolves attachments, what runs as the role and what it can reach.
@@ -241,11 +271,14 @@ func (ix *iamIndex) reach(role *IAMRole) []Access {
 func resourcePolicies(s *Snapshot) []*ResourcePolicy {
 	out := []*ResourcePolicy{}
 	for _, r := range s.Resources {
+		if r.Mode == "data" {
+			continue
+		}
 		for _, d := range r.Policies {
 			if d.Kind != "resource" {
 				continue
 			}
-			rp := &ResourcePolicy{Address: r.Address, Type: r.Type, Path: d.Path, Principals: []Principal{}, Findings: policy.Analyze(d)}
+			rp := &ResourcePolicy{Address: r.Address, Type: r.Type, Path: d.Path, Principals: []Principal{}, Findings: policy.AnalyzeOwned(d, accountOf(r.raw))}
 			for _, st := range d.Statements {
 				if !strings.EqualFold(st.Effect, "Allow") {
 					continue
@@ -285,8 +318,8 @@ func resolveAttached(role *IAMRole, policyByARN map[string]*Resource, s *Snapsho
 		name := p.ARN[strings.LastIndex(p.ARN, "/")+1:]
 		if strings.Contains(p.ARN, ":iam::aws:policy/") {
 			role.Policies[i].Note = "AWS-managed policy: its document isn't in the state, so it isn't evaluated"
-			if msg, ok := broadManagedPolicies[name]; ok {
-				role.Findings = append(role.Findings, policy.Finding{Severity: policy.SeverityHigh, Rule: "broad-managed-policy", Message: msg, Path: "attached " + name})
+			if f, ok := broadManagedFinding(p.ARN); ok {
+				role.Findings = append(role.Findings, f)
 			}
 		} else {
 			role.Policies[i].Note = "customer-managed policy outside this state: not evaluated"

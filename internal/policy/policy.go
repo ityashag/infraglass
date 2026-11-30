@@ -17,7 +17,7 @@ import (
 // Document is one policy found at Path inside a resource's attributes.
 type Document struct {
 	Path       string      `json:"path"`
-	Kind       string      `json:"kind"` // "trust" for assume-role policies, "resource" when statements name principals, else "identity"
+	Kind       string      `json:"kind"` // "trust" for assume-role policies, "resource" when statements name principals, "restricting" for endpoint and organization policies, else "identity"
 	Version    string      `json:"version,omitempty"`
 	Statements []Statement `json:"statements"`
 	// NotEvaluated lists the parts of this document Infraglass did not evaluate, so a partial
@@ -38,6 +38,10 @@ type Statement struct {
 	NotPrincipal map[string][]string `json:"not_principals,omitempty"`
 	Condition    any                 `json:"condition,omitempty"`
 }
+
+// KindRestricting marks a policy that limits access instead of granting it, such as a VPC
+// endpoint policy. It gets no findings and draws no links.
+const KindRestricting = "restricting"
 
 // Severity of a finding.
 const (
@@ -156,13 +160,19 @@ func notEvaluated(stmts []Statement) []string {
 }
 
 // Analyze returns the findings for one document.
-func Analyze(doc Document) []Finding {
+func Analyze(doc Document) []Finding { return AnalyzeOwned(doc, "") }
+
+// AnalyzeOwned is Analyze for a policy on a resource in the given AWS account. A resource-policy
+// statement whose only principal is that same account (its root or its ID) delegates access to
+// the account's own IAM policies, as AWS's default key policy does, so it isn't flagged. The
+// same statement naming another account still is.
+func AnalyzeOwned(doc Document, account string) []Finding {
 	var out []Finding
 	add := func(i int, st Statement, sev, rule, msg string) {
 		out = append(out, Finding{Severity: sev, Rule: rule, Message: msg, Path: doc.Path, Statement: i, Sid: st.Sid})
 	}
 	for i, st := range doc.Statements {
-		if !strings.EqualFold(st.Effect, "Allow") {
+		if !strings.EqualFold(st.Effect, "Allow") || onlyAccount(st.Principals, account) {
 			continue
 		}
 		allActions := contains(st.Actions, "*") || contains(st.Actions, "*:*")
@@ -192,6 +202,19 @@ func Analyze(doc Document) []Finding {
 		}
 	}
 	return out
+}
+
+// onlyAccount reports whether every principal is the given account's root or ID.
+func onlyAccount(principals map[string][]string, account string) bool {
+	if account == "" || len(principals) != 1 || len(principals["AWS"]) == 0 {
+		return false
+	}
+	for _, p := range principals["AWS"] {
+		if p != account && p != "arn:aws:iam::"+account+":root" {
+			return false
+		}
+	}
+	return true
 }
 
 // Pattern is a compiled ARN pattern from a Resource or Principal entry.
