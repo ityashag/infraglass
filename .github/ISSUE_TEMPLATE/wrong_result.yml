@@ -1,0 +1,41 @@
+name: Wrong or missed result
+description: Infraglass reported something wrong, or missed something, for a resource
+labels: [accuracy]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports become new cases in the accuracy tests (docs/accuracy.md). Please don't paste
+        state or plans: a small configuration that reproduces it is ideal.
+  - type: input
+    id: resource
+    attributes:
+      label: Resource type and attribute
+      description: For example `aws_security_group` with rules in `aws_vpc_security_group_ingress_rule`.
+    validations:
+      required: true
+  - type: textarea
+    id: said
+    attributes:
+      label: What did Infraglass report, and what should it have reported?
+    validations:
+      required: true
+  - type: dropdown
+    id: when
+    attributes:
+      label: In what?
+      options: [A state, A plan, A recorded apply, The CI report or gate]
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: A small configuration that reproduces it, if you can share one
+      render: hcl
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Output of `infraglass version`, `terraform version`, and the provider version
+    validations:
+      required: true

@@ -31,8 +31,9 @@ totals. Pick one to see:
 - **Logs:** every message, with search, and filters by level, event type and resource. Each line
   links to its resource. **Copy** and **Download** take the lines shown, already redacted.
 - **Plan vs apply:** for an apply of a plan you've loaded, each planned change and what happened
-  to it: *applied*, *failed*, *in progress*, *not attempted*, or *unplanned* (changed by the run
-  but not in the plan).
+  to it: *applied*, *failed*, *incomplete* (started but never finished in a run that ended, such
+  as a replace whose destroy ran and whose create didn't), *in progress*, *not attempted*, or
+  *unplanned* (changed by the run but not in the plan).
 
 Free text from Terraform (messages, diagnostics, provisioner output) goes through a secret
 scrubber before the viewer sees it. It removes private keys, credentials in URLs, cloud and

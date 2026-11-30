@@ -67,10 +67,16 @@ For each table:
 
 ## How far to trust it
 
-The explorers read the attributes the AWS provider writes to state. Their tests use a sample stack
-generated to match the provider's documented attributes, not yet recorded from the real provider,
-so an unusual configuration may be misread. Treat their findings as leads to check.
-[Open an issue](https://github.com/ityashag/infraglass/issues) for anything wrong or missed.
+The explorers read the attributes the AWS provider writes to state and plans. The
+[accuracy tests](accuracy.md) check them against facts written by hand, on output recorded from
+the real AWS provider. That's one stack: an unusual configuration may still be misread, so treat
+findings as leads to check, and
+[report anything wrong or missed](https://github.com/ityashag/infraglass/issues/new?template=wrong_result.yml).
+
+In a plan, IDs of resources that don't exist yet are unknown. The explorers then follow the
+configuration's references instead (a subnet association's `aws_subnet.public[count.index]`, a
+module output such as `module.network.private_subnet_ids`), so subnets, placement and rules still
+show before the first apply.
 
 Infraglass never reads table contents. A read-only, opt-in sample viewer is designed in the
 [roadmap](roadmap.md#research-a-dynamodb-data-viewer), but not built yet.

@@ -4,6 +4,41 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Added
+
+- Accuracy tests on real AWS provider output: a state, plans before and after creation, drift
+  and a failed apply, recorded by applying a 60-resource stack to LocalStack
+  (`make aws-fixtures`), each with a hand-written list of what Infraglass should report. The
+  results are published in docs/accuracy.md, which CI keeps current.
+- Plan analysis follows the configuration's references when IDs aren't known yet, so subnets,
+  routes, placement and security group rules are shown before the first apply.
+- An `incomplete` result in plan-vs-apply (and the JSON contract): a change that started but never
+  finished in a run that ended, such as a replace whose destroy ran and whose create didn't.
+- Issue templates for pilot feedback and for wrong or missed results, and a page on trying
+  Infraglass on real pull requests.
+
+### Fixed
+
+What the real provider output showed, all fixed:
+
+- Drift: a refresh that only fills in empty values (tags going from null to `{}`, computed lists)
+  was reported as drift, on every resource. Only changes to recorded values count now.
+- Policy documents from `aws_iam_policy_document` data sources got findings, links and resource
+  policy entries of their own, including one only used inside a secret. Findings now appear where
+  a policy is attached.
+- The default KMS key policy (the account's own root with `kms:*`) and default VPC endpoint
+  policies were flagged as risky or public.
+- A broad AWS-managed policy was flagged on the role instead of the attachment that grants it, and
+  missed for users.
+- Readers and writers of a table through a customer-managed policy were shown as the policy, not
+  the roles it's attached to; access through a table's stream ARN was missed.
+- Refreshed states repeat what separate resources manage (a role's inline policies and attached
+  ARNs, a bucket's or queue's policy); these were counted twice.
+- In a plan, a rule whose security group ID wasn't known yet was attached to another group with an
+  unknown ID, and public subnets showed as private.
+- An update was blamed for bringing in a risky policy that was already there.
+- Deleting a resource counted dependents that are deleted with it.
+
 ## [0.2.1] - 2026-11-30
 
 ### Security
