@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       checks: read
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - name: Wait for the commit's required checks
         env:
@@ -24,7 +24,8 @@ jobs:
           required=("Test (ubuntu-latest)" "Test (macos-latest)" "Test (windows-latest)" "Lint" "Release config"
                     "Terraform 1.5.7" "Terraform 1.9.8" "Terraform latest" "Docker image"
                     "Known vulnerabilities" "CodeQL (go)" "CodeQL (javascript-typescript)" "CodeQL (actions)")
-          for _ in $(seq 1 80); do
+          warned=""
+          for _ in $(seq 1 120); do
             runs=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" --paginate \
                    --jq '.check_runs[] | [.name, .status, (.conclusion // "")] | @tsv')
             pending=0 failed=0
@@ -34,6 +35,14 @@ jobs:
               conclusion=$(printf '%s' "$line" | cut -f3)
               if [ -z "$line" ] || [ "$status" != completed ]; then
                 pending=1
+              elif [ "$conclusion" = cancelled ]; then
+                # A cancelled job gave no answer: GitHub cancels a job it can't find a machine for.
+                # It can be re-run, so wait for that instead of failing the release.
+                pending=1
+                case "$warned" in *"|$name|"*) ;; *)
+                  echo "::warning::$name was cancelled on $SHA; re-run it and this release will continue."
+                  warned="$warned|$name|" ;;
+                esac
               elif [ "$conclusion" != success ]; then
                 echo "::error::$name concluded $conclusion on $SHA"
                 failed=1
@@ -46,7 +55,7 @@ jobs:
             fi
             sleep 20
           done
-          echo "::error::The required checks on $SHA did not all finish in time."
+          echo "::error::The required checks on $SHA did not all finish in time. Re-run any that were cancelled, then re-run this workflow."
           exit 1
 
   tests:
