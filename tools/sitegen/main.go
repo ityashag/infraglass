@@ -9,7 +9,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -29,7 +28,6 @@ import (
 	"github.com/yuin/goldmark/parser"
 
 	"github.com/ityashag/infraglass/internal/demo"
-	"github.com/ityashag/infraglass/internal/inventory"
 	"github.com/ityashag/infraglass/internal/report"
 	"github.com/ityashag/infraglass/web"
 )
@@ -307,21 +305,9 @@ func (s site) buildDemo(dir, version string, now time.Time) error {
 			return err
 		}
 	}
-	snap, err := demo.Source{}.Load(context.Background(), inventory.Options{Now: func() time.Time { return now }})
+	payload, err := demo.Payload(version, now, 1)
 	if err != nil {
 		return err
-	}
-	frames, err := demo.Frames(now, 40)
-	if err != nil {
-		return err
-	}
-	payload := report.Payload{
-		Info: report.Info{
-			Version: version, Label: snap.Label, Masked: true, Live: true,
-			Static: report.ModeDemo, Generated: now.Truncate(time.Second),
-		},
-		Snapshot: snap,
-		Frames:   frames,
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {

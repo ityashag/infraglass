@@ -24,6 +24,11 @@ Found by running Infraglass on the official terraform-aws-modules examples (docs
 - Graph names lost their index when shortened, and zooming was slow with a trackpad pinch.
 - Edges into a node all ended at one point, so arrowheads stacked and a highlighted link's
   arrow could be covered by another; arrowheads also grew with line thickness.
+- Run notices piled up when runs finished quickly: a repeated notice now shows a count, at most
+  three show at once, and a click dismisses one.
+- `infraglass demo` now plays exactly like the hosted demo: the page plays the recorded apply
+  from the moment it loads, so a refresh watches it from the start, instead of joining a replay
+  the server was already running.
 
 ### Added
 

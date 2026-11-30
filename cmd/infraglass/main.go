@@ -142,6 +142,7 @@ type serveFlags struct {
 	port                                                int
 	noLive, noOpen, showAccounts, allowRemote, quiet    bool
 	hosts                                               stringList
+	static                                              *server.Static // demo only
 }
 
 type stringList []string
@@ -243,7 +244,7 @@ func serve(args []string, stderr io.Writer) error {
 			followPath = filepath.Join(f.dir, record.DefaultDir)
 		}
 	}
-	return startServer(src, followPath, f, stderr, nil)
+	return startServer(src, followPath, f, stderr)
 }
 
 func demoCmd(args []string, stderr io.Writer) error {
@@ -255,9 +256,22 @@ func demoCmd(args []string, stderr io.Writer) error {
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
-	return startServer(demo.Source{}, "", f, stderr, func(ctx context.Context, w *live.Watcher) {
-		_ = demo.Replay(ctx, w, *speed)
-	})
+	// The same page and data as the hosted demo: the browser plays the recorded apply from the
+	// moment the page loads, so every refresh watches it from the start.
+	payload, err := demo.Payload(moduleVersion(), time.Now(), *speed)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	page, err := report.Hosted(web.Assets(), "data.json")
+	if err != nil {
+		return err
+	}
+	f.static = &server.Static{Page: page, Data: data}
+	return startServer(demo.Source{}, "", f, stderr)
 }
 
 // exportFlags are the flags export and check share.
@@ -568,7 +582,7 @@ func healthcheckCmd(args []string, stderr io.Writer) error {
 	return nil
 }
 
-func startServer(src source.Source, followPath string, f serveFlags, stderr io.Writer, feed func(context.Context, *live.Watcher)) error {
+func startServer(src source.Source, followPath string, f serveFlags, stderr io.Writer) error {
 	level := slog.LevelInfo
 	if f.quiet {
 		level = slog.LevelWarn
@@ -596,13 +610,13 @@ func startServer(src source.Source, followPath string, f serveFlags, stderr io.W
 	defer stop()
 
 	var watcher *live.Watcher
-	if followPath != "" || feed != nil {
+	if followPath != "" {
 		watcher = live.NewWatcher(followPath, 0, mask)
 	}
 
 	srv, err := server.New(server.Config{
 		Source: src, Watcher: watcher, Options: opts, Assets: web.Assets(),
-		Version: moduleVersion(), Hosts: f.hosts, Logger: logger,
+		Version: moduleVersion(), Hosts: f.hosts, Logger: logger, Static: f.static,
 	})
 	if err != nil {
 		return err
@@ -612,11 +626,7 @@ func startServer(src source.Source, followPath string, f serveFlags, stderr io.W
 	}
 	if watcher != nil {
 		watcher.OnChange(func() {})
-		if feed != nil {
-			go feed(ctx, watcher)
-		} else {
-			go watcher.Run(ctx)
-		}
+		go watcher.Run(ctx)
 	}
 
 	var lc net.ListenConfig
