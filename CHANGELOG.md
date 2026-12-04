@@ -4,6 +4,11 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Fixed
+
+- The architecture diagram on the docs site's roadmap page showed as Mermaid code: the site allows
+  no scripts, so it's now a committed SVG (source in `docs/architecture.mmd`).
+
 ## [0.2.3] - 2026-11-30
 
 ### Fixed

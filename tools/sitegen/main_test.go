@@ -32,6 +32,7 @@ func TestSiteHasEveryPage(t *testing.T) {
 	want := []string{
 		"index.html", "404.html", "site.css", "favicon.svg", ".nojekyll", "sitemap.xml", "robots.txt",
 		"demo/index.html", "demo/data.json", "demo/assets/app.js", "demo/assets/app.css", "docs/screenshot-dark.png",
+		"docs/architecture.svg",
 	}
 	for _, p := range pages {
 		want = append(want, "docs/"+p.Slug+".html")
@@ -92,6 +93,21 @@ func TestDocsRenderTitlesAndTables(t *testing.T) {
 	}
 	if !strings.Contains(html, `aria-current="page"`) {
 		t.Errorf("the sidebar doesn't mark the current page")
+	}
+}
+
+// TestDocsHaveNoMermaid: the site's Content-Security-Policy allows no scripts, so a Mermaid
+// block would show as code. Commit the diagram as an SVG instead (see docs/architecture.mmd).
+func TestDocsHaveNoMermaid(t *testing.T) {
+	out := buildSite(t)
+	for _, p := range pages {
+		page, err := os.ReadFile(filepath.Join(out, "docs", p.Slug+".html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(page), "language-mermaid") {
+			t.Errorf("docs/%s.md has a Mermaid block, which the site shows as code", p.Slug)
+		}
 	}
 }
 

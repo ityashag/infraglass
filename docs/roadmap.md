@@ -15,25 +15,7 @@ point at production and easy to adopt.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-  subgraph inputs [Terraform's own output]
-    S[terraform show -json<br/>state or plan]
-    A[apply / plan / destroy -json<br/>via infraglass record]
-  end
-  S --> INV[inventory<br/>resources, links, policies,<br/>plan diff, drift, checks]
-  INV --> EXP[explorers<br/>network, IAM, DynamoDB]
-  INV --> AN[analysis<br/>blast radius, risks]
-  A --> LIVE[live<br/>runs, redaction]
-  EXP --> SNAP[(snapshot)]
-  AN --> SNAP
-  SNAP --> SRV[server<br/>127.0.0.1, token, read-only]
-  LIVE --> SRV
-  SNAP --> REP[report<br/>HTML, Markdown, JSON v1, gates]
-  LIVE --> REP
-  SRV --> UI[viewer: graph, table,<br/>explore, runs]
-  REP --> CI[CLI check / GitHub Action]
-```
+![Architecture: terraform show -json feeds the inventory (resources, links, policies, plan diff, drift, checks), which feeds the explorers and the analysis (blast radius, risks); they make a snapshot. Applies recorded with infraglass record feed the live runs. The snapshot and the runs go to the local server and its viewer, and to the report (HTML, Markdown, JSON, gates) used by infraglass check and the GitHub Action](architecture.svg)
 
 | Package | Responsibility |
 |---|---|
