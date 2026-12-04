@@ -266,11 +266,17 @@ func (s site) copyStatic() error {
 	if err := s.writeFile("favicon.svg", icon); err != nil {
 		return err
 	}
-	images, err := fs.Glob(s.docs.FS(), "*.png")
+	pngs, err := fs.Glob(s.docs.FS(), "*.png")
 	if err != nil {
 		return err
 	}
-	for _, img := range images {
+	// Diagrams are committed as SVG: the site's Content-Security-Policy allows no scripts, so a
+	// Mermaid block would show as code.
+	svgs, err := fs.Glob(s.docs.FS(), "*.svg")
+	if err != nil {
+		return err
+	}
+	for _, img := range append(pngs, svgs...) {
 		b, err := s.docs.ReadFile(img)
 		if err != nil {
 			return err
