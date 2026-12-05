@@ -4,6 +4,12 @@ All notable changes are listed here. The project follows [semantic versioning](h
 
 ## [Unreleased]
 
+### Added
+
+- The image is also on Docker Hub as `yashcse21/infraglass` (same digest and build provenance as
+  `ghcr.io/ityashag/infraglass`). Releases push there once the repository has a
+  `DOCKERHUB_TOKEN` secret; without it they publish to GHCR only, as before.
+
 ### Fixed
 
 - The architecture diagram on the docs site's roadmap page showed as Mermaid code: the site allows

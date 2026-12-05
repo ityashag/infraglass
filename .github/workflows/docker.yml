@@ -8,6 +8,10 @@ on:
 
 permissions: {}
 
+env:
+  # The Docker Hub account the image is also published under (docker.io/yashcse21/infraglass).
+  DOCKERHUB_USER: yashcse21
+
 concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: true
@@ -59,7 +63,8 @@ jobs:
     uses: ./.github/workflows/verify-release.yml
 
   publish:
-    name: Publish to GitHub Container Registry
+    # GitHub Container Registry always; Docker Hub too once the DOCKERHUB_TOKEN secret is set.
+    name: Publish the image
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [image, verify]
     runs-on: ubuntu-latest
@@ -79,10 +84,28 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check for a Docker Hub token
+        id: hub
+        env:
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::DOCKERHUB_TOKEN isn't set, so the image goes to GHCR only."
+          fi
+      - if: steps.hub.outputs.enabled == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ env.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       - id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: |
+            ghcr.io/${{ github.repository }}
+            name=docker.io/${{ env.DOCKERHUB_USER }}/infraglass,enable=${{ steps.hub.outputs.enabled == 'true' }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -102,5 +125,11 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ghcr.io/${{ github.repository }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+      - if: steps.hub.outputs.enabled == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: docker.io/${{ env.DOCKERHUB_USER }}/infraglass
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
