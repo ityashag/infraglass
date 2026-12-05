@@ -14,8 +14,7 @@ While it runs:
 
 - each resource goes **pending → applying → done**, or **failed**, right on the graph;
 - resources that don't exist in the state yet appear as dashed placeholders;
-- the footer shows progress, elapsed time and the totals Terraform reports;
-- the footer shows progress and opens the run.
+- the footer shows progress, elapsed time and the totals Terraform reports, and opens the run.
 
 When the run finishes, the viewer reloads the state on its own.
 

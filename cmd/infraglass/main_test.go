@@ -27,6 +27,31 @@ func TestRunPrintsUsageAndVersion(t *testing.T) {
 	}
 }
 
+// TestHelpNamesArguments: Go's flag package prints a word in backticks as the argument name, so a
+// quoted command in a description turned -state into "-state terraform show -json".
+func TestHelpNamesArguments(t *testing.T) {
+	for cmd, want := range map[string][]string{
+		"serve":  {"Usage: infraglass serve [flags]", "-state file", "-plan file", "-dir directory", "-follow path"},
+		"export": {"Usage: infraglass export [flags]", "-o file", "-run path"},
+		"check":  {"Usage: infraglass check [flags]", "-fail-on gates", "-json file"},
+		"demo":   {"Usage: infraglass demo [flags]", "-allow-host host"},
+	} {
+		var out, errOut bytes.Buffer
+		if err := run([]string{cmd, "-h"}, nil, &out, &errOut); err != nil {
+			t.Fatalf("%s -h: %v", cmd, err)
+		}
+		help := errOut.String()
+		for _, w := range want {
+			if !strings.Contains(help, w) {
+				t.Errorf("%s -h doesn't show %q", cmd, w)
+			}
+		}
+		if strings.Contains(help, "-state terraform") || strings.Contains(help, "-dir terraform") {
+			t.Errorf("%s -h prints a command as an argument name", cmd)
+		}
+	}
+}
+
 func TestRunRejectsBadInput(t *testing.T) {
 	cases := [][]string{
 		{"nope"},

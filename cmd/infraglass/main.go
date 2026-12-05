@@ -163,6 +163,14 @@ func envName(flagName string) string {
 
 // parseFlags parses args, then fills unset flags from the environment. It reports done when
 // the person only asked for help.
+// usageLine makes -h start with how to call the command, then list its flags.
+func usageLine(fs *flag.FlagSet, stderr io.Writer, line string) {
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: "+line)
+		fs.PrintDefaults()
+	}
+}
+
 func parseFlags(fs *flag.FlagSet, args []string) (done bool, err error) {
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -194,17 +202,18 @@ func addServerFlags(fs *flag.FlagSet, f *serveFlags) {
 	fs.IntVar(&f.port, "port", 7788, "port to listen on (0 picks a free one)")
 	fs.BoolVar(&f.noOpen, "no-open", false, "don't open a browser")
 	fs.BoolVar(&f.allowRemote, "allow-remote", false, "allow listening on a non-loopback address (anyone with the link can read your infrastructure)")
-	fs.Var(&f.hosts, "allow-host", "extra Host header to accept, such as a name behind your own proxy (repeatable)")
+	fs.Var(&f.hosts, "allow-host", "an extra `host` name to accept in the Host header, such as one behind your own proxy (repeatable)")
 	fs.BoolVar(&f.quiet, "quiet", false, "log only warnings and errors")
 }
 
 // addSourceFlags defines the flags that choose what to read.
 func addSourceFlags(fs *flag.FlagSet, f *serveFlags) {
-	fs.StringVar(&f.dir, "dir", ".", "Terraform working directory (already initialized); runs `terraform show -json` there")
-	fs.StringVar(&f.state, "state", "", "a file written by `terraform show -json` (state)")
-	fs.StringVar(&f.plan, "plan", "", "a file written by `terraform show -json <planfile>` (plan)")
-	fs.StringVar(&f.planFile, "plan-file", "", "a saved plan file in --dir to show instead of the state")
-	fs.StringVar(&f.terraform, "terraform", "", "terraform or tofu binary (default: found on PATH)")
+	// A word in backticks is the argument name -h prints (-state file), so commands stay unquoted.
+	fs.StringVar(&f.dir, "dir", ".", "Terraform working `directory` (already initialized); runs terraform show -json there")
+	fs.StringVar(&f.state, "state", "", "a `file` written by terraform show -json (state)")
+	fs.StringVar(&f.plan, "plan", "", "a `file` written by terraform show -json <planfile> (plan)")
+	fs.StringVar(&f.planFile, "plan-file", "", "a saved plan `file` in --dir to show instead of the state")
+	fs.StringVar(&f.terraform, "terraform", "", "the terraform or tofu `binary` (default: found on PATH)")
 	fs.BoolVar(&f.showAccounts, "show-account-ids", false, "show AWS account IDs instead of masking them")
 }
 
@@ -225,10 +234,11 @@ func sourceFrom(f serveFlags) (source.Source, error) {
 func serve(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	usageLine(fs, stderr, "infraglass serve [flags]")
 	var f serveFlags
 	addSourceFlags(fs, &f)
 	addServerFlags(fs, &f)
-	fs.StringVar(&f.follow, "follow", "", "stream file or directory to watch for live runs (default <dir>/.infraglass/runs)")
+	fs.StringVar(&f.follow, "follow", "", "watch this `path` for live runs: a stream file or runs directory (default <dir>/.infraglass/runs)")
 	fs.BoolVar(&f.noLive, "no-live", false, "don't watch for live runs")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
@@ -250,6 +260,7 @@ func serve(args []string, stderr io.Writer) error {
 func demoCmd(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	usageLine(fs, stderr, "infraglass demo [flags]")
 	var f serveFlags
 	speed := fs.Float64("speed", 1, "replay speed (2 is twice as fast)")
 	addServerFlags(fs, &f)
@@ -283,7 +294,7 @@ type exportFlags struct {
 
 func addExportFlags(fs *flag.FlagSet, e *exportFlags) {
 	addSourceFlags(fs, &e.src)
-	fs.Var(&e.runs, "run", "a recorded stream (.jsonl) or a runs directory to include (repeatable)")
+	fs.Var(&e.runs, "run", "include the run at this `path`: a recorded stream (.jsonl) or runs directory (repeatable)")
 	fs.BoolVar(&e.includeOutput, "include-run-output", false, "keep provisioner output and diagnostic messages from --run (they can contain anything a script printed)")
 }
 
@@ -360,10 +371,11 @@ func writeOutput(path string, data []byte, stdout io.Writer) error {
 func exportCmd(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	usageLine(fs, stderr, "infraglass export [flags]")
 	var e exportFlags
 	addExportFlags(fs, &e)
 	format := fs.String("format", "html", "html (a self-contained page), markdown (a pull-request summary) or json (the infraglass.report/v1 contract)")
-	out := fs.String("o", "", "output file, or - for stdout (default infraglass-report.html for html, stdout otherwise)")
+	out := fs.String("o", "", "output `file`, or - for stdout (default infraglass-report.html for html, stdout otherwise)")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
@@ -406,10 +418,7 @@ func compareCmd(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	format := fs.String("format", "text", "text, markdown or json")
 	showAccounts := fs.Bool("show-account-ids", false, "show AWS account IDs instead of masking them")
-	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: infraglass compare [flags] BASE.json HEAD.json  (each from terraform show -json)")
-		fs.PrintDefaults()
-	}
+	usageLine(fs, stderr, "infraglass compare [flags] BASE.json HEAD.json  (each from terraform show -json)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -468,12 +477,13 @@ var errGateFailed = errors.New("gates failed")
 func checkCmd(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	usageLine(fs, stderr, "infraglass check [flags]")
 	var e exportFlags
 	addExportFlags(fs, &e)
-	failOn := fs.String("fail-on", "", "comma-separated gates that fail the check (exit 3): "+strings.Join(report.GateNames(), ", "))
-	jsonOut := fs.String("json", "", "write the infraglass.report/v1 JSON here")
-	mdOut := fs.String("markdown", "", "write the Markdown summary here")
-	htmlOut := fs.String("html", "", "write the self-contained HTML report here")
+	failOn := fs.String("fail-on", "", "comma-separated `gates` that fail the check (exit 3): "+strings.Join(report.GateNames(), ", "))
+	jsonOut := fs.String("json", "", "write the infraglass.report/v1 JSON to this `file`")
+	mdOut := fs.String("markdown", "", "write the Markdown summary to this `file`")
+	htmlOut := fs.String("html", "", "write the self-contained HTML report to this `file`")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
 	}
@@ -560,6 +570,7 @@ func writePrivate(path string, data []byte) (err error) {
 func healthcheckCmd(args []string, stderr io.Writer) error {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	usageLine(fs, stderr, "infraglass healthcheck [-port n]")
 	port := fs.Int("port", 7788, "port the viewer listens on")
 	if done, err := parseFlags(fs, args); done || err != nil {
 		return err
@@ -676,10 +687,7 @@ func recordCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("record", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dir := fs.String("dir", record.DefaultDir, "directory for a new run file when no file is named")
-	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: terraform apply -json <plan> | infraglass record [file]")
-		fs.PrintDefaults()
-	}
+	usageLine(fs, stderr, "terraform apply -json <plan> | infraglass record [file]")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil

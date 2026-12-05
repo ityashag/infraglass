@@ -60,9 +60,10 @@ infraglass demo</code></pre>
   <section class="run">
     <h2>Three ways to run it</h2>
     <div class="cols">
-      <div><h3>Binary</h3><p>Download a release for macOS, Linux or Windows from <a href="{{.Repo}}/releases">GitHub releases</a>, with checksums and signed build provenance.</p></div>
+      <div><h3>Binary</h3><p>A single file for macOS, Linux or Windows, with checksums and signed build provenance. <a href="docs/getting-started.html#install">Download and verify it</a>.</p></div>
       <div><h3>Go</h3><pre><code>go install github.com/ityashag/infraglass/cmd/infraglass@latest</code></pre></div>
-      <div><h3>Docker</h3><pre><code>docker run --rm -p 127.0.0.1:7788:7788 ghcr.io/ityashag/infraglass</code></pre></div>
+      <div><h3>Docker</h3><pre><code>docker run --rm -p 127.0.0.1:7788:7788 \
+  ghcr.io/ityashag/infraglass</code></pre><p class="note">Also on Docker Hub as <code>yashcse21/infraglass</code>. See <a href="docs/docker.html">Docker</a>.</p></div>
     </div>
   </section>
 </main>

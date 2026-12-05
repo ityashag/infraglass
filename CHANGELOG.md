@@ -10,10 +10,28 @@ All notable changes are listed here. The project follows [semantic versioning](h
   `ghcr.io/ityashag/infraglass`). Releases push there once the repository has a
   `DOCKERHUB_TOKEN` secret; without it they publish to GHCR only, as before.
 
+### Changed
+
+- Docs site: the sidebar is grouped (Start here, Features, Automate, Reference, Project), each
+  page has "On this page", section links, previous and next links and a description for search
+  results, code blocks have a Copy button and dimmed comments, GitHub-style `> [!NOTE]` callouts
+  render as callouts, and phones get a collapsible menu. The site now runs one small script of
+  its own (`script-src 'self'`) for the Copy buttons; everything else works without it.
+- Getting started leads with reviewing a plan and gives exact commands to download a release,
+  check its checksum and verify its build provenance. Trying it on real pull requests has a
+  complete workflow to copy, and every example pins the Action to the v0.2.3 commit. A test keeps
+  the docs, README and `action.yml` naming one released version.
+- `-h` names each flag's argument (`-state file`, `-plan-file file`) and starts with the command's
+  usage line. It used to print `-state terraform show -json`.
+
 ### Fixed
 
-- The architecture diagram on the docs site's roadmap page showed as Mermaid code: the site allows
-  no scripts, so it's now a committed SVG (source in `docs/architecture.mmd`).
+- The GitLab CI example didn't run: the Terraform image's entrypoint is `terraform`, so the job
+  needs `entrypoint: [""]`. It now also checks the download's checksum.
+- The CI example that records an apply used an `infraglass` that wasn't on the `PATH`.
+- The home page wrapped the Docker command in the middle of the image name.
+- The architecture diagram on the docs site's roadmap page showed as Mermaid code. It's now a
+  committed SVG, drawn to match the site, in light and dark.
 
 ## [0.2.3] - 2026-11-30
 

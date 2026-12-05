@@ -2,10 +2,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="{{.Root}}favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="{{.Root}}site.css">
+<script src="{{.Root}}site.js" defer></script>
 <meta property="og:site_name" content="Infraglass">
 <meta property="og:image" content="{{.SiteURL}}docs/social-preview.png">
 <meta property="og:image:width" content="1280">
@@ -19,7 +20,7 @@
   <nav>
     <a href="{{.Root}}docs/getting-started.html">Docs</a>
     <a href="{{.Root}}demo/index.html">Live demo</a>
-    <a href="{{.Repo}}/releases">Download</a>
+    <a class="dl" href="{{.Repo}}/releases">Download</a>
     <a class="gh" href="{{.Repo}}">GitHub</a>
   </nav>
 </header>
@@ -30,4 +31,13 @@
   <p>Infraglass{{if .Version}} {{.Version}}{{end}} · <a href="{{.Repo}}">GitHub</a> · <a href="{{.Repo}}/blob/main/LICENSE">Apache 2.0</a> · <a href="{{.Repo}}/blob/main/SECURITY.md">Security</a></p>
   <p class="fine">Terraform is a trademark of HashiCorp, Inc. Infraglass is an independent project, not affiliated with or endorsed by HashiCorp.</p>
 </footer>
+{{end}}
+
+{{define "doc-links"}}
+{{range .Groups}}<p class="side-title">{{.Title}}</p>
+{{range .Pages}}<a href="{{.Slug}}.html"{{if eq .Slug $.Page.Slug}} class="current" aria-current="page"{{end}}>{{.Nav}}</a>
+{{end}}{{end}}<p class="side-title">More</p>
+<a href="../demo/index.html">Live demo</a>
+<a href="{{.Repo}}/releases">Releases</a>
+<a href="{{.Repo}}">Source on GitHub</a>
 {{end}}

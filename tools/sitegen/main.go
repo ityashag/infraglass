@@ -43,29 +43,50 @@ const Repo = "https://github.com/ityashag/infraglass"
 
 // Page is one documentation page, in navigation order.
 type Page struct {
-	Slug  string // file name without .md
-	Title string // from the first "# " heading
-	Nav   string // short name for the sidebar
-	Body  template.HTML
+	Slug        string // file name without .md
+	Group       string // sidebar section
+	Nav         string // short name for the sidebar
+	Title       string // from the first "# " heading
+	Description string // the first paragraph, for search results and link previews
+	Body        template.HTML
+	Outline     []Heading // the page's sections, for "On this page"
+}
+
+// NavGroup is one sidebar section.
+type NavGroup struct {
+	Title string
+	Pages []Page
 }
 
 // pages lists docs/<slug>.md in the order the sidebar shows them.
 var pages = []Page{
-	{Slug: "getting-started", Nav: "Getting started"},
-	{Slug: "live-applies", Nav: "Live applies"},
-	{Slug: "plan-review", Nav: "Reviewing plans"},
-	{Slug: "access", Nav: "Access analysis"},
-	{Slug: "explore", Nav: "Explorers"},
-	{Slug: "reports-and-ci", Nav: "Reports and CI"},
-	{Slug: "ci", Nav: "CI and pipelines"},
-	{Slug: "docker", Nav: "Docker"},
-	{Slug: "security", Nav: "Security"},
-	{Slug: "cli", Nav: "Command reference"},
-	{Slug: "accuracy", Nav: "Accuracy"},
-	{Slug: "real-world", Nav: "Real-world modules"},
-	{Slug: "pilot", Nav: "Trying it on real PRs"},
-	{Slug: "roadmap", Nav: "Roadmap"},
-	{Slug: "faq", Nav: "FAQ"},
+	{Slug: "getting-started", Group: "Start here", Nav: "Getting started"},
+	{Slug: "plan-review", Group: "Start here", Nav: "Reviewing plans"},
+	{Slug: "live-applies", Group: "Start here", Nav: "Live applies"},
+	{Slug: "access", Group: "Features", Nav: "Access analysis"},
+	{Slug: "explore", Group: "Features", Nav: "Explorers"},
+	{Slug: "reports-and-ci", Group: "Automate", Nav: "Sharing reports"},
+	{Slug: "ci", Group: "Automate", Nav: "CI and pipelines"},
+	{Slug: "docker", Group: "Automate", Nav: "Docker"},
+	{Slug: "cli", Group: "Reference", Nav: "Command reference"},
+	{Slug: "security", Group: "Reference", Nav: "Security"},
+	{Slug: "accuracy", Group: "Reference", Nav: "Accuracy"},
+	{Slug: "real-world", Group: "Reference", Nav: "Real-world modules"},
+	{Slug: "faq", Group: "Reference", Nav: "FAQ"},
+	{Slug: "pilot", Group: "Project", Nav: "Trying it on real PRs"},
+	{Slug: "roadmap", Group: "Project", Nav: "Roadmap"},
+}
+
+// groups splits the pages into sidebar sections, keeping their order.
+func groups(rendered []Page) []NavGroup {
+	var out []NavGroup
+	for _, p := range rendered {
+		if len(out) == 0 || out[len(out)-1].Title != p.Group {
+			out = append(out, NavGroup{Title: p.Group})
+		}
+		out[len(out)-1].Pages = append(out[len(out)-1].Pages, p)
+	}
+	return out
 }
 
 func main() {
@@ -175,26 +196,35 @@ func (s site) build(version string, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		title, body := splitTitle(string(src))
+		title, markdown := splitTitle(string(src))
 		var buf bytes.Buffer
-		if err := md.Convert([]byte(body), &buf); err != nil {
+		if err := md.Convert([]byte(markdown), &buf); err != nil {
 			return fmt.Errorf("%s: %w", p.Slug, err)
 		}
+		body, outline := linkHeadings(dimComments(callouts(rewriteLinks(buf.String()))))
 		p.Title = title
-		p.Body = template.HTML(rewriteLinks(buf.String())) // #nosec G203 -- goldmark output of our own docs, raw HTML disabled
+		p.Description = summary(body)
+		p.Body = template.HTML(body) // #nosec G203 -- goldmark output of our own docs, raw HTML disabled
+		p.Outline = outline
 		rendered = append(rendered, p)
 	}
 
-	data := map[string]any{"Pages": rendered, "Version": version, "Repo": Repo, "SiteURL": SiteURL, "Year": now.Year()}
+	data := map[string]any{"Pages": rendered, "Groups": groups(rendered), "Version": version, "Repo": Repo, "SiteURL": SiteURL, "Year": now.Year()}
 	if err := s.writeTemplate(tpl, "home.html", "index.html", withRoot(data, "")); err != nil {
 		return err
 	}
 	if err := s.writeTemplate(tpl, "notfound.html", "404.html", withRoot(data, SiteURL)); err != nil {
 		return err
 	}
-	for _, p := range rendered {
+	for i, p := range rendered {
 		d := withRoot(data, "../")
 		d["Page"] = p
+		if i > 0 {
+			d["Prev"] = rendered[i-1]
+		}
+		if i < len(rendered)-1 {
+			d["Next"] = rendered[i+1]
+		}
 		if err := s.writeTemplate(tpl, "doc.html", "docs/"+p.Slug+".html", d); err != nil {
 			return err
 		}
@@ -250,14 +280,16 @@ func (s site) writeFile(path string, data []byte) error {
 	return s.out.WriteFile(filepath.FromSlash(path), data, 0o644) // #nosec G306 -- a public website
 }
 
-// copyStatic copies the stylesheet, icon and screenshots.
+// copyStatic copies the stylesheet, script, icon and screenshots.
 func (s site) copyStatic() error {
-	css, err := fs.ReadFile(templates, "templates/site.css")
-	if err != nil {
-		return err
-	}
-	if err := s.writeFile("site.css", css); err != nil {
-		return err
+	for _, name := range []string{"site.css", "site.js"} {
+		b, err := fs.ReadFile(templates, "templates/"+name)
+		if err != nil {
+			return err
+		}
+		if err := s.writeFile(name, b); err != nil {
+			return err
+		}
 	}
 	icon, err := fs.ReadFile(web.Assets(), "favicon.svg")
 	if err != nil {
@@ -270,8 +302,8 @@ func (s site) copyStatic() error {
 	if err != nil {
 		return err
 	}
-	// Diagrams are committed as SVG: the site's Content-Security-Policy allows no scripts, so a
-	// Mermaid block would show as code.
+	// Diagrams are committed as SVG: the site doesn't load Mermaid, so a Mermaid block would show
+	// as code.
 	svgs, err := fs.Glob(s.docs.FS(), "*.svg")
 	if err != nil {
 		return err

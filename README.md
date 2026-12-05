@@ -49,10 +49,12 @@ infraglass demo
 The demo opens a plan for a sample AWS stack (every ID in it is made up): a pull request that
 replaces a DynamoDB table, attaches AdministratorAccess to a role and undoes a console change.
 It shows what to review first, then replays the apply, all without Terraform or an account.
-Press **Guide** to see how to get each answer for your own project. Release binaries for macOS, Linux and Windows
-are on the [releases page](https://github.com/ityashag/infraglass/releases).
+Press **Guide** to see how to get each answer for your own project.
 
-Or with Docker:
+Release binaries for macOS, Linux and Windows are on the
+[releases page](https://github.com/ityashag/infraglass/releases), with checksums and signed build
+provenance ([how to download and verify one](https://ityashag.github.io/infraglass/docs/getting-started.html#install)).
+Or with Docker (the image is also on Docker Hub as `yashcse21/infraglass`):
 
 ```bash
 docker run --rm -p 127.0.0.1:7788:7788 ghcr.io/ityashag/infraglass
@@ -100,7 +102,7 @@ infraglass check --plan-file tfplan --fail-on stateful-change,failed-check,high-
 Or use the GitHub Action, which also comments on the pull request and uploads the reports:
 
 ```yaml
-- uses: ityashag/infraglass@<commit-sha>
+- uses: ityashag/infraglass@a986fa72abbd3a3458944d9b17784c7d07a1a492 # v0.2.3
   with:
     plan-file: tfplan
     fail-on: stateful-change,failed-check
