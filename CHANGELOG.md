@@ -15,8 +15,12 @@ All notable changes are listed here. The project follows [semantic versioning](h
 - Docs site: the sidebar is grouped (Start here, Features, Automate, Reference, Project), each
   page has "On this page", section links, previous and next links and a description for search
   results, code blocks have a Copy button and dimmed comments, GitHub-style `> [!NOTE]` callouts
-  render as callouts, and phones get a collapsible menu. The site now runs one small script of
-  its own (`script-src 'self'`) for the Copy buttons; everything else works without it.
+  render as callouts, and phones and tablets get a menu that stays under the header and lists
+  the page's sections as well as every page. The site now runs one small script of its own
+  (`script-src 'self'`) for the Copy buttons and that menu; everything else works without it.
+- The home page fits every screen: on phones the hero is left-aligned with full-width buttons
+  and the screenshot shows its left part at a readable size; the screenshot opens the live demo.
+  The hero eases in once, and not at all with reduced motion.
 - Getting started leads with reviewing a plan and gives exact commands to download a release,
   check its checksum and verify its build provenance. Trying it on real pull requests has a
   complete workflow to copy, and every example pins the Action to the v0.2.3 commit. A test keeps

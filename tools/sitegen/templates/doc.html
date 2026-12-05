@@ -17,8 +17,15 @@
   </nav>
   <main class="docs-main" id="content">
     <details class="side-menu">
-      <summary>{{.Page.Group}} · {{.Page.Nav}}</summary>
-      <nav aria-label="Documentation">{{template "doc-links" .}}</nav>
+      <summary><span class="where"><span class="group">{{.Page.Group}}</span> {{.Page.Nav}}</span><span class="label">Menu</span></summary>
+      <div class="menu-body">
+        {{if gt (len .Page.Outline) 2}}<nav aria-label="On this page">
+          <p class="side-title">On this page</p>
+          {{range .Page.Outline}}<a class="sub" href="#{{.ID}}">{{.HTML}}</a>
+          {{end}}
+        </nav>{{end}}
+        <nav aria-label="Documentation">{{template "doc-links" .}}</nav>
+      </div>
     </details>
     <article class="prose">
       <p class="crumb">{{.Page.Group}}</p>

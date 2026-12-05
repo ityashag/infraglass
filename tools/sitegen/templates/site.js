@@ -32,3 +32,16 @@ for (const pre of document.querySelectorAll("pre")) {
   });
   wrap.append(button);
 }
+
+// On phones the docs menu stays open over the page; close it once a link is chosen, or on Escape.
+for (const menu of document.querySelectorAll("details.side-menu")) {
+  menu.addEventListener("click", (event) => {
+    if (event.target.closest("a")) menu.open = false;
+  });
+  menu.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && menu.open) {
+      menu.open = false;
+      menu.querySelector("summary").focus();
+    }
+  });
+}
