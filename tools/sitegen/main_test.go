@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -44,7 +45,8 @@ func TestSiteHasEveryPage(t *testing.T) {
 	}
 }
 
-// TestSiteLinksResolve checks every relative link, image and stylesheet in every page.
+// TestSiteLinksResolve checks every relative link, image and stylesheet in every page, and that
+// each link to a section (#id) finds that section.
 func TestSiteLinksResolve(t *testing.T) {
 	out := buildSite(t)
 	err := filepath.WalkDir(out, func(path string, d os.DirEntry, err error) error {
@@ -55,20 +57,30 @@ func TestSiteLinksResolve(t *testing.T) {
 		if err != nil {
 			return err
 		}
+		rel, _ := filepath.Rel(out, path)
 		for _, m := range refRe.FindAllStringSubmatch(string(data), -1) {
 			ref := m[1]
 			u, err := url.Parse(ref)
 			if err != nil {
-				t.Errorf("%s: bad URL %q", path, ref)
+				t.Errorf("%s: bad URL %q", rel, ref)
 				continue
 			}
-			if u.Scheme != "" || u.Host != "" || strings.HasPrefix(ref, "#") || strings.HasPrefix(ref, "data:") || strings.Contains(ref, " ") || u.Path == "" {
+			if u.Scheme != "" || u.Host != "" || strings.HasPrefix(ref, "data:") || strings.Contains(ref, " ") {
 				continue
 			}
-			target := filepath.Join(filepath.Dir(path), filepath.FromSlash(u.Path))
-			if _, err := os.Stat(target); err != nil {
-				rel, _ := filepath.Rel(out, path)
-				t.Errorf("%s links to %q, which doesn't exist", rel, ref)
+			target := path
+			if u.Path != "" {
+				target = filepath.Join(filepath.Dir(path), filepath.FromSlash(u.Path))
+				if _, err := os.Stat(target); err != nil {
+					t.Errorf("%s links to %q, which doesn't exist", rel, ref)
+					continue
+				}
+			}
+			if u.Fragment != "" && strings.HasSuffix(target, ".html") {
+				page, _ := os.ReadFile(target)
+				if !strings.Contains(string(page), `id="`+u.Fragment+`"`) {
+					t.Errorf("%s links to %q, which has no such section", rel, ref)
+				}
 			}
 		}
 		return nil
@@ -96,8 +108,8 @@ func TestDocsRenderTitlesAndTables(t *testing.T) {
 	}
 }
 
-// TestDocsHaveNoMermaid: the site's Content-Security-Policy allows no scripts, so a Mermaid
-// block would show as code. Commit the diagram as an SVG instead (see docs/architecture.mmd).
+// TestDocsHaveNoMermaid: the site doesn't load Mermaid, so a Mermaid block would show as code.
+// Commit the diagram as an SVG instead, like docs/architecture.svg.
 func TestDocsHaveNoMermaid(t *testing.T) {
 	out := buildSite(t)
 	for _, p := range pages {
@@ -181,5 +193,73 @@ func TestSplitTitleAndLinks(t *testing.T) {
 	}
 	if got := rewriteLinks(`<a href="live-applies.md#x">`); got != `<a href="live-applies.html#x">` {
 		t.Errorf("rewriteLinks = %q", got)
+	}
+}
+
+var (
+	releaseHeading = regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`)
+	versionRef     = regexp.MustCompile(`ityashag/infraglass@[0-9a-f]{40} # v(\d+\.\d+\.\d+)|releases/download/v(\d+\.\d+\.\d+)|release download v(\d+\.\d+\.\d+)|version: v(\d+\.\d+\.\d+)|infraglass_(\d+\.\d+\.\d+)_|infraglass:(\d+\.\d+\.\d+)\b|\bVERSION=(\d+\.\d+\.\d+)\b|IG_VERSION: "(\d+\.\d+\.\d+)"|such as v(\d+\.\d+\.\d+)`)
+	pinnedAction   = regexp.MustCompile(`ityashag/infraglass@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)`)
+)
+
+// TestDocsPinOneRelease: every install command, download link and pinned Action in the docs,
+// README and action.yml names the same release, one that the CHANGELOG lists. After a release,
+// update them all together (the Action's commit is the release tag's commit).
+func TestDocsPinOneRelease(t *testing.T) {
+	changelog, err := os.ReadFile(filepath.Join("..", "..", "CHANGELOG.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	released := map[string]bool{}
+	for _, m := range releaseHeading.FindAllStringSubmatch(string(changelog), -1) {
+		released[m[1]] = true
+	}
+	files, _ := filepath.Glob(filepath.Join("..", "..", "docs", "*.md"))
+	files = append(files, filepath.Join("..", "..", "README.md"), filepath.Join("..", "..", "action.yml"))
+	seen := map[string][]string{}
+	pins := map[string]string{} // version -> commit
+	for _, f := range files {
+		if filepath.Base(f) == "roadmap.md" { // history, not instructions
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range versionRef.FindAllStringSubmatch(string(data), -1) {
+			for _, v := range m[1:] {
+				if v != "" {
+					seen[v] = append(seen[v], filepath.Base(f))
+				}
+			}
+		}
+		for _, m := range pinnedAction.FindAllStringSubmatch(string(data), -1) {
+			if prev, ok := pins[m[2]]; ok && prev != m[1] {
+				t.Errorf("%s pins %s to %s, elsewhere to %s", filepath.Base(f), m[2], m[1], prev)
+			}
+			pins[m[2]] = m[1]
+		}
+	}
+	if len(seen) == 0 {
+		t.Fatal("found no release in the docs; did the patterns change?")
+	}
+	if len(seen) > 1 {
+		t.Errorf("the docs name more than one release; use the latest everywhere: %v", seen)
+	}
+	for v, where := range seen {
+		if !released[v] {
+			t.Errorf("%v name %s, which CHANGELOG.md doesn't list as released", where, v)
+		}
+	}
+	// With the tags fetched, check that each pinned commit is its release's commit.
+	for tag, sha := range pins {
+		out, err := exec.CommandContext(t.Context(), "git", "rev-parse", "--verify", "--quiet", tag+"^{commit}").Output()
+		if err != nil {
+			t.Logf("tag %s isn't available here; not checking its commit", tag)
+			continue
+		}
+		if got := strings.TrimSpace(string(out)); got != sha {
+			t.Errorf("the docs pin %s to %s, but the tag is at %s", tag, sha, got)
+		}
 	}
 }

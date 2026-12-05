@@ -3,24 +3,48 @@
 <head>
 {{template "head" .}}
 <title>{{.Page.Title}} · Infraglass docs</title>
+{{with .Page.Description}}<meta name="description" content="{{.}}">
+<meta property="og:description" content="{{.}}">{{end}}
 <meta property="og:title" content="{{.Page.Title}} · Infraglass">
+<link rel="canonical" href="{{.SiteURL}}docs/{{.Page.Slug}}.html">
 </head>
 <body class="docs">
+<a class="skip" href="#content">Skip to the content</a>
 {{template "nav" .}}
 <div class="docs-layout">
   <nav class="side" aria-label="Documentation">
-    <p class="side-title">Documentation</p>
-    {{range .Pages}}<a href="{{.Slug}}.html"{{if eq .Slug $.Page.Slug}} class="current" aria-current="page"{{end}}>{{.Nav}}</a>
-    {{end}}
-    <p class="side-title">More</p>
-    <a href="../demo/index.html">Live demo</a>
-    <a href="{{.Repo}}">Source on GitHub</a>
+    {{template "doc-links" .}}
   </nav>
-  <article class="prose">
-    <h1>{{.Page.Title}}</h1>
-    {{.Page.Body}}
-    <p class="edit"><a href="{{.Repo}}/edit/main/docs/{{.Page.Slug}}.md">Improve this page on GitHub</a></p>
-  </article>
+  <main class="docs-main" id="content">
+    <details class="side-menu">
+      <summary><span class="where"><span class="group">{{.Page.Group}}</span> {{.Page.Nav}}</span><span class="label">Menu</span></summary>
+      <div class="menu-body">
+        {{if gt (len .Page.Outline) 2}}<nav aria-label="On this page">
+          <p class="side-title">On this page</p>
+          {{range .Page.Outline}}<a class="sub" href="#{{.ID}}">{{.HTML}}</a>
+          {{end}}
+        </nav>{{end}}
+        <nav aria-label="Documentation">{{template "doc-links" .}}</nav>
+      </div>
+    </details>
+    <article class="prose">
+      <p class="crumb">{{.Page.Group}}</p>
+      <h1>{{.Page.Title}}</h1>
+      {{.Page.Body}}
+    </article>
+    <nav class="pager" aria-label="Previous and next page">
+      {{with .Prev}}<a class="prev" href="{{.Slug}}.html"><span>Previous</span>{{.Nav}}</a>{{end}}
+      {{with .Next}}<a class="next" href="{{.Slug}}.html"><span>Next</span>{{.Nav}}</a>{{end}}
+    </nav>
+    <p class="edit"><a href="{{.Repo}}/edit/main/docs/{{.Page.Slug}}.md">Improve this page on GitHub</a> · <a href="{{.Repo}}/issues/new/choose">Report a problem</a></p>
+  </main>
+  {{if gt (len .Page.Outline) 2}}
+  <nav class="toc" aria-label="On this page">
+    <p class="side-title">On this page</p>
+    {{range .Page.Outline}}<a href="#{{.ID}}">{{.HTML}}</a>
+    {{end}}
+  </nav>
+  {{end}}
 </div>
 {{template "footer" .}}
 </body>

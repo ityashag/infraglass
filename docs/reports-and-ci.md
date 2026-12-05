@@ -1,4 +1,4 @@
-# Reports and CI
+# Sharing reports
 
 `infraglass export` turns a state, a plan and any recorded runs into something you can share.
 
@@ -22,8 +22,11 @@ infraglass export --dir . --run .infraglass/runs -o apply.html
 Provisioner output and diagnostic messages (Terraform's error and warning text, summaries as
 well as details) can quote anything a script printed or a provider returned. A report leaves
 them out by default and says so, and keeps what failed, where and with what severity. Add
-`--include-run-output` to keep them. Every kept line
-still goes through the secret scrubber, but treat such a report as sensitive.
+`--include-run-output` to keep them.
+
+> [!WARNING]
+> Every kept line still goes through the secret scrubber, but treat a report made with
+> `--include-run-output` as sensitive.
 
 ## A Markdown summary
 

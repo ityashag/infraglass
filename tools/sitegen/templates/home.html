@@ -19,15 +19,18 @@
       <a class="button primary" href="demo/index.html">Open the live demo</a>
       <a class="button" href="docs/getting-started.html">Get started</a>
     </div>
-    <pre class="install"><code>go install github.com/ityashag/infraglass/cmd/infraglass@latest
-infraglass demo</code></pre>
+    <pre class="install"><code>go install github.com/<wbr>ityashag/<wbr>infraglass/<wbr>cmd/<wbr>infraglass@latest</code><code>infraglass demo</code></pre>
   </section>
 
   <section class="shot">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-      <img src="docs/screenshot-light.png" alt="Infraglass showing a sample AWS stack: a sidebar with counts, access findings and services, and a graph of resources with live apply status" width="1600" height="940">
-    </picture>
+    <a class="frame" href="demo/index.html">
+      <span class="bar" aria-hidden="true"><i></i><i></i><i></i><span>127.0.0.1:7788</span></span>
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+        <img src="docs/screenshot-light.png" alt="Infraglass showing a sample AWS stack: a sidebar with counts, access findings and services, and a graph of resources with live apply status" width="1600" height="940">
+      </picture>
+      <span class="try">Try it live <span aria-hidden="true">→</span></span>
+    </a>
   </section>
 
   <section class="features">
@@ -60,9 +63,21 @@ infraglass demo</code></pre>
   <section class="run">
     <h2>Three ways to run it</h2>
     <div class="cols">
-      <div><h3>Binary</h3><p>Download a release for macOS, Linux or Windows from <a href="{{.Repo}}/releases">GitHub releases</a>, with checksums and signed build provenance.</p></div>
-      <div><h3>Go</h3><pre><code>go install github.com/ityashag/infraglass/cmd/infraglass@latest</code></pre></div>
-      <div><h3>Docker</h3><pre><code>docker run --rm -p 127.0.0.1:7788:7788 ghcr.io/ityashag/infraglass</code></pre></div>
+      <article>
+        <h3>Binary</h3>
+        <p>One file for macOS, Linux or Windows, with checksums and signed build provenance.</p>
+        <a class="more" href="docs/getting-started.html#a-release-binary-macos-and-linux">Download and verify it →</a>
+      </article>
+      <article>
+        <h3>Go</h3>
+        <p>Builds from source with Go 1.27 or later.</p>
+        <pre><code>go install github.com/<wbr>ityashag/<wbr>infraglass/<wbr>cmd/<wbr>infraglass@latest</code></pre>
+      </article>
+      <article>
+        <h3>Docker</h3>
+        <p>Starts the demo. Also on Docker Hub as <code>yashcse21/infraglass</code>. <a href="docs/docker.html">More</a></p>
+        <pre><code>docker run --rm -p 127.0.0.1:7788:7788 ghcr.io/ityashag/infraglass</code></pre>
+      </article>
     </div>
   </section>
 </main>

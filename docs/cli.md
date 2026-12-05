@@ -1,5 +1,19 @@
 # Command reference
 
+| Command | What it does |
+|---|---|
+| [`serve`](#infraglass-serve) | opens the viewer for a Terraform directory, state or plan |
+| [`record`](#infraglass-record-file) | saves a `terraform … -json` stream for the viewer while printing it |
+| [`export`](#infraglass-export) | writes a self-contained HTML report, a Markdown summary or JSON |
+| [`check`](#infraglass-check) | CI gate: writes reports and exits 3 when a `--fail-on` gate trips |
+| [`compare`](#infraglass-compare-basejson-headjson) | what differs between two saved states or plans |
+| [`demo`](#infraglass-demo) | the viewer on a built-in sample, no Terraform needed |
+| [`healthcheck`](#infraglass-healthcheck) | checks that a running viewer answers, for containers |
+| [`version`](#infraglass-version) | prints the version, commit and platform |
+
+Every command prints its flags with `-h`, for example `infraglass check -h`. Flags take one dash
+or two (`-plan-file` or `--plan-file`).
+
 ## infraglass serve
 
 Opens the viewer for a Terraform directory, state or plan.
@@ -80,9 +94,20 @@ Prints the version, commit and platform.
 
 ## Environment variables
 
-For `serve`, `demo` and `healthcheck`, these fill flags not given on the command line:
-`INFRAGLASS_ADDR`, `INFRAGLASS_PORT`, `INFRAGLASS_NO_OPEN`, `INFRAGLASS_ALLOW_REMOTE`,
-`INFRAGLASS_SHOW_ACCOUNT_IDS` and `INFRAGLASS_QUIET`.
+These fill a flag that wasn't given on the command line, for any of `serve`, `demo`, `export`,
+`check` and `healthcheck` that has it:
+
+| Variable | Flag |
+|---|---|
+| `INFRAGLASS_ADDR` | `--addr` |
+| `INFRAGLASS_PORT` | `--port` |
+| `INFRAGLASS_NO_OPEN` | `--no-open` |
+| `INFRAGLASS_ALLOW_REMOTE` | `--allow-remote` |
+| `INFRAGLASS_SHOW_ACCOUNT_IDS` | `--show-account-ids` |
+| `INFRAGLASS_QUIET` | `--quiet` |
+
+The [container image](docker.md#how-the-container-is-set-up) sets `INFRAGLASS_ADDR`,
+`INFRAGLASS_ALLOW_REMOTE` and `INFRAGLASS_NO_OPEN`.
 
 ## Exit status
 

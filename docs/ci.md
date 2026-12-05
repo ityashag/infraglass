@@ -70,22 +70,29 @@ on: pull_request
 permissions:
   contents: read
   pull-requests: write   # for the comment
-  id-token: write        # if your Terraform uses OIDC to reach the backend
+  id-token: write        # only if your Terraform uses OIDC to reach the cloud or backend
 jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@<sha>        # pin every action to a commit SHA
-      - uses: hashicorp/setup-terraform@<sha>
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_wrapper: false
       - run: terraform init -input=false
       - run: terraform plan -input=false -out=tfplan
-      - uses: ityashag/infraglass@<sha or v0.2.1>
+      - uses: ityashag/infraglass@a986fa72abbd3a3458944d9b17784c7d07a1a492 # v0.2.3
         with:
           plan-file: tfplan
+          version: v0.2.3
           fail-on: stateful-change,failed-check,high-finding
 ```
+
+Pin every action to a full commit SHA, as above: a tag can be moved, a commit can't. To start
+without blocking anyone, leave out `fail-on`; the comment and reports work the same. A complete
+starter workflow is on [Trying it on real pull requests](pilot.md#what-to-try).
 
 | Input | Default | |
 |---|---|---|
@@ -97,30 +104,53 @@ jobs:
 | `artifact-name` | `infraglass-report` | empty to skip the upload |
 | `version` | `latest` | which release to install |
 | `install` | `true` | `false` to use an `infraglass` already on `PATH` |
+| `github-token` | `github.token` | token for the release download and the comment |
 
 Outputs: `passed`, `json`, `markdown`, `html` (file paths).
 
-To include the apply, record it and pass the file:
+To include the apply, record it with `infraglass record` and pass the file. The Action keeps its
+own copy of `infraglass` off the `PATH`, so install one for `record` first:
 
 ```yaml
+      - name: Install infraglass for record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILE: infraglass_0.2.3_linux_amd64.tar.gz
+        run: |
+          mkdir -p "$RUNNER_TEMP/ig" && cd "$RUNNER_TEMP/ig"
+          gh release download v0.2.3 -R ityashag/infraglass -p "$FILE" -p checksums.txt
+          grep " $FILE\$" checksums.txt | sha256sum -c -
+          tar xzf "$FILE" infraglass
+          echo "$RUNNER_TEMP/ig" >> "$GITHUB_PATH"
       - run: terraform apply -input=false -json tfplan | infraglass record runs/apply.jsonl
-      - uses: ityashag/infraglass@<sha>
+      - uses: ityashag/infraglass@a986fa72abbd3a3458944d9b17784c7d07a1a492 # v0.2.3
+        if: ${{ !cancelled() }}   # report a failed apply too
         with:
           plan-file: tfplan
           run: runs/apply.jsonl
           fail-on: failed-run
+          install: false
 ```
 
 ## GitLab CI
 
 ```yaml
 terraform-review:
-  image: hashicorp/terraform:1.9
+  image:
+    name: hashicorp/terraform:1.9
+    entrypoint: [""]     # the image's entrypoint is terraform; GitLab needs a shell
+  variables:
+    IG_VERSION: "0.2.3"
   script:
     - terraform init -input=false
     - terraform plan -input=false -out=tfplan
-    - wget -qO- https://github.com/ityashag/infraglass/releases/download/v0.2.1/infraglass_0.2.1_linux_amd64.tar.gz | tar xz infraglass
-    - ./infraglass check --plan-file tfplan --fail-on stateful-change,failed-check --json report.json --markdown report.md --html report.html
+    - IG_FILE="infraglass_${IG_VERSION}_linux_amd64.tar.gz"
+    - wget -q "https://github.com/ityashag/infraglass/releases/download/v${IG_VERSION}/${IG_FILE}"
+        "https://github.com/ityashag/infraglass/releases/download/v${IG_VERSION}/checksums.txt"
+    - grep " ${IG_FILE}\$" checksums.txt | sha256sum -c -
+    - tar xzf "$IG_FILE" infraglass
+    - ./infraglass check --plan-file tfplan --fail-on stateful-change,failed-check
+        --json report.json --markdown report.md --html report.html
   artifacts:
     when: always
     paths: [report.json, report.md, report.html]
@@ -130,6 +160,9 @@ Post `report.md` as a merge-request note with your usual tool (for example the G
 project token).
 
 ## Jenkins
+
+Install `infraglass` on the agent first, the same way as on your machine (see
+[Getting started](getting-started.md#install)), or use the Docker image with saved JSON.
 
 ```groovy
 stage('Terraform review') {
