@@ -14,7 +14,7 @@ for (const pre of document.querySelectorAll("pre")) {
   button.setAttribute("aria-label", "Copy this code");
   let reset;
   button.addEventListener("click", async () => {
-    const text = (pre.querySelector("code") || pre).innerText.replace(/\n+$/, "");
+    const text = pre.innerText.replace(/\n+$/, "");
     try {
       await navigator.clipboard.writeText(text);
       button.textContent = "Copied";

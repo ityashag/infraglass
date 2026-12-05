@@ -15,7 +15,7 @@ point at production and easy to adopt.
 
 ## Architecture
 
-![Architecture: terraform show -json feeds the inventory (resources, links, policies, plan diff, drift, checks), which feeds the explorers and the analysis (blast radius, risks); they make a snapshot. Applies recorded with infraglass record feed the live runs. The snapshot and the runs go to the local server and its viewer, and to the report (HTML, Markdown, JSON, gates) used by infraglass check and the GitHub Action](architecture.svg)
+[![Architecture: Terraform's own output goes in (terraform show -json for a state or plan, and apply streams saved by infraglass record). Inside Infraglass, a read-only binary, the inventory feeds the analysis and the explorers, and live follows runs; together they make one snapshot. Three commands use it: serve (a local viewer in your browser), export (a file to share) and check (CI gates and a pull-request comment)](architecture.svg)](architecture.svg)
 
 | Package | Responsibility |
 |---|---|

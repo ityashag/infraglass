@@ -207,18 +207,7 @@ infraglass record` fails a CI step even without `set -o pipefail`.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  TF[terraform show -json] --> L[inventory: resources, links, policies, diff, drift, checks]
-  L --> X[explorers and risks: network, IAM, DynamoDB, blast radius]
-  AJ[terraform apply -json] --> R[infraglass record] --> F[.infraglass/runs/*.jsonl]
-  F --> W[live: runs, redacted]
-  X --> S[local server: 127.0.0.1, token, read-only API]
-  W --> S
-  S --> UI[browser: graph, table, explore, runs]
-  X --> C[check and export: HTML, Markdown, JSON, gates]
-  W --> C
-```
+[![Architecture: Terraform's own output goes in (terraform show -json for a state or plan, and apply streams saved by infraglass record). Inside Infraglass, a read-only binary, the inventory feeds the analysis and the explorers, and live follows runs; together they make one snapshot. Three commands use it: serve (a local viewer in your browser), export (a file to share) and check (CI gates and a pull-request comment)](docs/architecture.svg)](docs/architecture.svg)
 
 ## Limits
 

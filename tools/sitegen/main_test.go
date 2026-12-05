@@ -109,7 +109,7 @@ func TestDocsRenderTitlesAndTables(t *testing.T) {
 }
 
 // TestDocsHaveNoMermaid: the site doesn't load Mermaid, so a Mermaid block would show as code.
-// Commit the diagram as an SVG instead (see docs/architecture.mmd).
+// Commit the diagram as an SVG instead, like docs/architecture.svg.
 func TestDocsHaveNoMermaid(t *testing.T) {
 	out := buildSite(t)
 	for _, p := range pages {

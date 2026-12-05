@@ -29,9 +29,11 @@ All notable changes are listed here. The project follows [semantic versioning](h
 - The GitLab CI example didn't run: the Terraform image's entrypoint is `terraform`, so the job
   needs `entrypoint: [""]`. It now also checks the download's checksum.
 - The CI example that records an apply used an `infraglass` that wasn't on the `PATH`.
-- The home page wrapped the Docker command in the middle of the image name.
-- The architecture diagram on the docs site's roadmap page showed as Mermaid code. It's now a
-  committed SVG, drawn to match the site, in light and dark.
+- The home page wrapped the Docker command in the middle of the image name, and on phones the
+  install command made the whole page scroll sideways. Commands now wrap only at spaces and
+  slashes, with continuation lines indented.
+- The architecture diagram on the docs site's roadmap page showed as Mermaid code. It's now an
+  SVG drawn to match the site, in light and dark, and the README uses it too.
 
 ## [0.2.3] - 2026-11-30
 
